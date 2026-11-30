@@ -139,3 +139,43 @@ class BackupRoundTrip(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WsjtxMulticast(unittest.IsolatedAsyncioTestCase):
+    def test_group_must_be_multicast(self):
+        self.assertEqual(Station(wsjt_group=" 239.255.0.1 ").wsjt_group, "239.255.0.1")
+        self.assertEqual(Station(wsjt_group="").wsjt_group, "")
+        with self.assertRaises(ValueError):
+            Station(wsjt_group="192.0.2.1")
+
+    async def test_joined_group_receives_and_shares_port(self):
+        import asyncio
+        import socket
+
+        from app.feeds import Receiver, udp_socket
+
+        got = []
+        cfg = Station(call="N0CALL", wsjt_group="239.255.0.1").model_dump()
+        rx = Receiver(lambda: cfg, got.append, {}, lambda *a: None)
+        try:
+            first = udp_socket(22371, "239.255.0.1")
+            second = udp_socket(22371, "239.255.0.1")  # e.g. GridTracker
+        except OSError as exc:
+            self.skipTest("multicast unavailable here: " + str(exc))
+        loop = asyncio.get_running_loop()
+        transport, _ = await loop.create_datagram_endpoint(lambda: rx, sock=first)
+        tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        tx.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+        try:
+            tx.sendto(b"not wsjt-x", ("239.255.0.1", 22371))
+            for _ in range(50):
+                if rx.senders:
+                    break
+                await asyncio.sleep(0.02)
+            # Blank sender filter: any source is accepted (then parsed).
+            self.assertTrue(rx.senders)
+            self.assertTrue(second.recv(64))
+        finally:
+            tx.close()
+            second.close()
+            transport.close()

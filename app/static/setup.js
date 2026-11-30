@@ -120,6 +120,14 @@ function validate(name) {
       throw Error("Enter a cluster host, or untick the DX cluster.");
     const ip = $("wsjt_ip").value.trim();
     if ($("feed_wsjt").checked && ip && !IPV4.test(ip)) throw Error("Enter the WSJT-X computer's IPv4 address.");
+    if ($("feed_wsjt").checked && radio("wsjtmode") === "multicast") {
+      const g = $("wsjt_group").value.trim();
+      const first = Number(g.split(".")[0]);
+      if (!IPV4.test(g) || first < 224 || first > 239)
+        throw Error("Enter the multicast group WSJT-X uses (224.x.x.x – 239.x.x.x).");
+      const nic = $("wsjt_iface").value.trim();
+      if (nic && !IPV4.test(nic)) throw Error("The listen address must be an IPv4 address, or blank.");
+    }
     if (!$("feed_rbn").checked && !$("feed_cluster").checked && !$("feed_wsjt").checked)
       throw Error("Enable at least one spot source.");
   }
@@ -207,25 +215,51 @@ $("clusterpreset").onchange = () => {
     $("cluster_port").value = p.port;
   }
 };
-async function refreshSenders() {
+function wsjtMode() {
+  const mode = radio("wsjtmode");
+  $("groupbox").hidden = $("ifacebox").hidden = mode !== "multicast";
+  const warn = $("mcastwarn");
+  warn.hidden = !(mode === "multicast" && state.network !== "host");
+  const cmd = el("code", "bash install.sh --multicast");
+  cmd.style.whiteSpace = "nowrap";
+  warn.replaceChildren(
+    "Multicast can't reach DX Hunter in Docker's default network mode. On the server, in the DX Hunter folder, run ",
+    cmd,
+    ", then reload this page.",
+  );
   $("wsjthelp").textContent =
-    "In WSJT-X open Settings → Reporting and set UDP Server to " +
-    location.hostname +
-    ", port 2237 (unless you changed the UDP port at install). " +
-    "Packets are accepted only from the address above, and only when WSJT-X reports your callsign. " +
-    "Leave the address blank for now if you don't know it: once WSJT-X is sending, come back to this step and its address appears here as a button.";
+    mode === "multicast"
+      ? "Nothing to change in WSJT-X: enter the same multicast address and port it already uses (Settings → Reporting → UDP Server). " +
+        "In WSJT-X 2.5+, make sure “Outgoing interfaces” includes your network adapter, not only loopback, and Multicast TTL is at least 1 — otherwise the packets never leave the radio PC."
+      : "In WSJT-X open Settings → Reporting and set UDP Server to " +
+        location.hostname +
+        ", port 2237 (unless you changed the UDP port at install).";
+}
+document.querySelectorAll('input[name="wsjtmode"]').forEach((r) => (r.onchange = wsjtMode));
+
+async function refreshSenders() {
+  wsjtMode();
   try {
     const s = await api("setup/state");
     $("senders").replaceChildren();
-    if (s.wsjt_senders.length) {
-      const p = el("p", "WSJT-X packets were received from: ");
+    const heard = s.recent_senders || [];
+    if (heard.length || s.wsjt_senders.length) {
+      const p = el(
+        "p",
+        heard.length ? "✓ Receiving WSJT-X packets from: " : "WSJT-X packets were received (but rejected) from: ",
+      );
       p.className = "hint";
-      for (const ip of s.wsjt_senders) {
+      for (const ip of heard.length ? heard : s.wsjt_senders) {
         const b = el("button", ip);
         b.type = "button";
+        b.title = "Only accept packets from this address";
         b.onclick = () => ($("wsjt_ip").value = ip);
         p.append(b, document.createTextNode(" "));
       }
+      $("senders").append(p);
+    } else if ($("feed_wsjt").checked) {
+      const p = el("p", "No WSJT-X packets received yet (" + (s.wsjt_state || "not listening") + ").");
+      p.className = "hint";
       $("senders").append(p);
     }
   } catch {}
@@ -299,6 +333,8 @@ function payload() {
     cluster_host: $("cluster_host").value.trim(),
     cluster_port: Number($("cluster_port").value) || 8000,
     wsjt_ip: $("wsjt_ip").value.trim(),
+    wsjt_group: radio("wsjtmode") === "multicast" ? $("wsjt_group").value.trim() : "",
+    wsjt_iface: radio("wsjtmode") === "multicast" ? $("wsjt_iface").value.trim() : "",
     feeds,
   };
   if (!skip && wavelog) station.url = wavelog.url;
@@ -341,7 +377,7 @@ function review() {
         "Sources",
         s.feeds
           .map((x) =>
-            x === "Cluster" ? "DX cluster " + s.cluster_host + ":" + s.cluster_port : x === "WSJT-X" ? "WSJT-X " + (s.wsjt_ip || "(IP not set yet)") : x,
+            x === "Cluster" ? "DX cluster " + s.cluster_host + ":" + s.cluster_port : x === "WSJT-X" ? "WSJT-X " + (s.wsjt_group ? "multicast " + s.wsjt_group : "unicast") + (s.wsjt_ip ? " from " + s.wsjt_ip : "") : x,
           )
           .join(", "),
       ],
@@ -414,6 +450,11 @@ async function finish() {
   const preset = state.clusters.findIndex((c) => c.host === $("cluster_host").value);
   $("clusterpreset").value = preset >= 0 ? String(preset) : "";
   $("wsjt_ip").value = s.wsjt_ip || "";
+  $("wsjt_group").value = s.wsjt_group || "";
+  $("wsjt_iface").value = s.wsjt_iface || "";
+  document.querySelector(
+    'input[name="wsjtmode"][value="' + (s.wsjt_group || !state.configured ? "multicast" : "unicast") + '"]',
+  ).checked = true;
   for (const call of state.filters.allow || []) if (call !== s.call) picked.add(call);
   if (state.configured) {
     const mode = picked.size ? "pick" : state.filters.radius ? "radius" : "any";

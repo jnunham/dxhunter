@@ -36,7 +36,19 @@ You can run the wizard again any time from **Station settings → Run setup wiza
 
 ### Pointing WSJT-X at DX Hunter
 
-In WSJT-X **Settings → Reporting**, set **UDP Server** to the address of the machine running DX Hunter and **UDP Server port number** to 2237 (or the port you chose at install). If that UDP destination is already used by another program (GridTracker, JTAlert, a logger), use WSJT-X's secondary UDP server if your version has one, or a relay that forwards both Status and Decode messages. DX Hunter only listens; it never sends control commands to WSJT-X. Packets are accepted only from the address you configured and only when WSJT-X reports your callsign.
+DX Hunter only listens; it never sends control commands to WSJT-X, and it only uses decodes from a WSJT-X that reports your callsign. There are two ways to connect:
+
+**Multicast (recommended if you also run GridTracker, JTAlert, a logger…).** WSJT-X sends to a group such as `224.0.0.1` or `239.255.0.1` and every program on the network can listen at once. Because multicast can't reach a container on Docker's default network, run this once in the DX Hunter folder (it switches the container to host networking; `install.sh` also asks on first install):
+
+```bash
+bash install.sh --multicast
+```
+
+Then in the wizard (or Station settings) choose **Multicast group** and enter the same address WSJT-X uses. In WSJT-X 2.5 and newer, check **Settings → Reporting → Outgoing interfaces** includes your network adapter (not only loopback) and **Multicast TTL** is at least 1, or the packets never leave the radio PC. Other programs on the DX Hunter machine can keep listening to the same group and port.
+
+**Unicast.** Set WSJT-X **Settings → Reporting → UDP Server** to the DX Hunter machine's address and port 2237 (or the port you chose at install). If that destination is already taken by another program, use WSJT-X's secondary UDP server where available, or switch everything to multicast. `bash install.sh --unicast` switches back to Docker's default networking.
+
+Optionally restrict DX Hunter to one sender with **Only accept WSJT-X from IPv4**; left blank, any WSJT-X reporting your callsign is accepted. The wizard's *Spot sources* step shows which addresses it is currently receiving from.
 
 ## What the counts mean
 
@@ -119,7 +131,7 @@ Health checks exercise HTTP, SQLite and worker liveness. Feed connections retry 
 | Wavelog test fails | HTTP 401/403 means the key is wrong or lacks read access. "Cannot reach" means the address or port is wrong, or the Wavelog host blocks the Docker network. Enter the address you use in your browser, without `/index.php` — the wizard tries both forms. |
 | No award totals | Check the sync state on the dashboard. HTTP 429 is Wavelog's rate limit. A QSO missing a numeric DXCC or an ADIF count mismatch stops publication so a partial log is never treated as complete. |
 | Fewer QSOs than expected | Compare the station IDs shown on the dashboard with your Wavelog locations. Add authorized IDs under *Additional Wavelog station IDs*. |
-| WSJT-X decodes missing | Diagnostics → *Source parser diagnostics* shows rejected packets and the sender address DX Hunter saw. Make sure that address matches the one configured (Docker may show the host's gateway address on some setups — use exactly what Diagnostics shows), and that WSJT-X's callsign matches yours. |
+| WSJT-X decodes missing | Check the WSJT-X card on the dashboard: it says whether DX Hunter is listening on unicast or a multicast group. For multicast: run `bash install.sh --multicast`, enter the same group as WSJT-X, and check WSJT-X's *Outgoing interfaces* / *Multicast TTL*. Diagnostics → *Source parser diagnostics* shows rejected packets and the sender address seen; the callsign WSJT-X reports must match yours. |
 | Cluster shows "Awaiting setup" | Enter a callsign and cluster host in Station settings or the wizard. |
 | Region filter removes a station | Search its spotter in Diagnostics and add its verified grid in the receiver directory. DX grids in cluster comments are not receiver locations. |
 | Traditional cluster looks quiet | Try **All spots** and enable the **Unknown** mode: cluster comments often omit mode and SNR. A minimum SNR excludes spots without one. |

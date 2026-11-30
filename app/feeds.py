@@ -3,6 +3,7 @@
 import asyncio
 import random
 import re
+import socket
 import struct
 import time
 
@@ -125,6 +126,28 @@ async def listen_cluster(source, settings, add, state, drop):
         backoff = min(backoff * 2, 90)
 
 
+def udp_socket(port, group="", iface=""):
+    """UDP socket for WSJT-X: plain unicast, or joined to a multicast group.
+
+    Address reuse lets DX Hunter share a multicast group and port with
+    GridTracker, JTAlert, etc. on the same machine.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if group and hasattr(socket, "SO_REUSEPORT"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        sock.bind(("", port))
+        if group:
+            mreq = socket.inet_aton(group) + socket.inet_aton(iface or "0.0.0.0")
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+        sock.setblocking(False)
+        return sock
+    except OSError:
+        sock.close()
+        raise
+
+
 class Packet:
     def __init__(self, data):
         self.data = data
@@ -150,6 +173,7 @@ class Receiver(asyncio.DatagramProtocol):
     def __init__(self, settings, add, state, drop):
         self.settings, self.add, self.state, self.drop = settings, add, state, drop
         self.sessions = {}
+        self.senders = {}
         self.closed = asyncio.Event()
 
     def connection_lost(self, exc):
@@ -159,9 +183,11 @@ class Receiver(asyncio.DatagramProtocol):
         cfg = self.settings()
         if "WSJT-X" not in cfg["feeds"]:
             return
-        if addr[0] != cfg["wsjt_ip"]:
+        # A blank sender address accepts any WSJT-X that reports your callsign.
+        if cfg["wsjt_ip"] and addr[0] != cfg["wsjt_ip"]:
             self.drop("WSJT-X", "Unconfigured sender IP", addr[0])
             return
+        self.senders[addr[0]] = time.time()
         try:
             p = Packet(data)
             magic, schema, kind = p.read("III")

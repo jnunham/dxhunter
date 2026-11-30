@@ -284,6 +284,10 @@ async def setup_state(s=Depends(setup_access)):
         wsjt_senders=seen,
         wsjt_state=s.sources.get("WSJT-X"),
         tls=os.environ.get("DXH_TLS", "on") != "off",
+        network=os.environ.get("DXH_NETWORK", "bridge"),
+        recent_senders=sorted(
+            s.wsjt_senders, key=lambda ip: s.wsjt_senders[ip], reverse=True
+        )[:5],
     )
 
 

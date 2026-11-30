@@ -2,6 +2,7 @@ import asyncio
 import csv
 import hashlib
 import json
+import os
 import secrets
 import time
 from collections import Counter, deque
@@ -10,7 +11,7 @@ from urllib.error import HTTPError
 
 from cryptography.fernet import Fernet
 
-from . import bootstrap, reference, wavelog
+from . import bootstrap, feeds, reference, wavelog
 from .config import Filters, Station
 from .core import SOURCES, Catalog, evaluate
 from .feeds import Receiver, listen_cluster
@@ -59,6 +60,7 @@ class Service:
         self.trigger = asyncio.Event()
         self.busy = False
         self.jobs = []
+        self.wsjt_senders = {}
 
     def migrate(self, stored):
         """Upgrade settings written by earlier single-station releases."""
@@ -246,24 +248,50 @@ class Service:
                 await asyncio.sleep(900)
 
     async def udp(self):
+        port = int(os.environ.get("DXH_UDP_PORT", "2237"))
         while True:
             transport = None
+            want = (self.cfg.get("wsjt_group", ""), self.cfg.get("wsjt_iface", ""))
             try:
                 receiver = Receiver(lambda: self.cfg, self.add, self.sources, self.drop)
+                self.wsjt_senders = receiver.senders
+                sock = feeds.udp_socket(port, *want)
                 (
                     transport,
                     _,
                 ) = await asyncio.get_running_loop().create_datagram_endpoint(
-                    lambda: receiver, local_addr=("0.0.0.0", 2237)
+                    lambda: receiver, sock=sock
                 )
-                self.sources["WSJT-X"] = "Listening"
-                await receiver.closed.wait()
-            except OSError:
-                self.sources["WSJT-X"] = "UDP bind failed · retrying"
+                self.sources["WSJT-X"] = (
+                    "Listening · multicast " + want[0] + ":" + str(port)
+                    if want[0]
+                    else "Listening · UDP " + str(port)
+                )
+                log("wsjtx_listening", port=port, group=want[0] or None)
+                # Rejoin when the group or interface is changed in the UI.
+                while not receiver.closed.is_set():
+                    now = (
+                        self.cfg.get("wsjt_group", ""),
+                        self.cfg.get("wsjt_iface", ""),
+                    )
+                    if now != want:
+                        break
+                    try:
+                        await asyncio.wait_for(receiver.closed.wait(), 2)
+                    except TimeoutError:
+                        pass
+                else:
+                    await asyncio.sleep(5)
+                continue
+            except OSError as exc:
+                self.sources["WSJT-X"] = "UDP setup failed · " + (
+                    exc.strerror or type(exc).__name__
+                )
+                log("wsjtx_failed", error=str(exc), group=want[0] or None)
+                await asyncio.sleep(5)
             finally:
                 if transport:
                     transport.close()
-            await asyncio.sleep(5)
 
     async def writer(self):
         while True:

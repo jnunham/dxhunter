@@ -511,3 +511,12 @@ code {
     flex-wrap: wrap;
   }
 }
+.warn {
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}

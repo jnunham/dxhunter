@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
 # DX Hunter installer: checks Docker, picks free ports, builds and starts.
 # All station settings are entered afterwards in the browser setup wizard.
+#   bash install.sh               normal install / re-run
+#   bash install.sh --multicast   WSJT-X sends to a multicast group (host networking)
+#   bash install.sh --unicast     back to Docker's default bridge networking
 source "$(dirname "$0")/lib.sh"
+mode=""
+for arg in "$@"; do
+  case $arg in
+    --multicast) mode=host ;;
+    --unicast) mode=bridge ;;
+    *) echo "Unknown option $arg"; exit 1 ;;
+  esac
+done
 
 if ! command -v docker >/dev/null; then
   echo "Docker is not installed."
@@ -15,6 +26,20 @@ if [[ ${#DOCKER[@]} -eq 0 ]]; then
   exit 1
 fi
 compose version >/dev/null 2>&1 || { echo "Docker Compose v2 plugin is missing (package docker-compose-plugin)."; exit 1; }
+
+if [[ -z $mode && -z "$(env_get COMPOSE_FILE '')" && ! -f .env.asked ]]; then
+  echo "WSJT-X can send to one address (unicast) or to a multicast group such as"
+  echo "224.0.0.1 / 239.255.0.1 so GridTracker, JTAlert etc. can listen too."
+  read -rp "Is your WSJT-X UDP Server a multicast address (224.x-239.x)? [y/N] " a
+  [[ $a =~ ^[Yy] ]] && mode=host || mode=bridge
+  touch .env.asked
+fi
+if [[ $mode == host ]]; then
+  env_set COMPOSE_FILE compose.yaml:compose.host.yaml
+  echo "Using host networking so multicast WSJT-X packets reach DX Hunter."
+elif [[ $mode == bridge ]] && [[ -f .env ]]; then
+  sed -i '/^COMPOSE_FILE=/d' .env
+fi
 
 web=$(env_get DXH_WEB_PORT 8096)
 udp=$(env_get DXH_WSJTX_PORT 2237)

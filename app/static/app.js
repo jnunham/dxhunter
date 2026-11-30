@@ -184,6 +184,8 @@ function setup() {
     "cluster_port",
     "url",
     "wsjt_ip",
+    "wsjt_group",
+    "wsjt_iface",
     "grid",
   ])
     s.elements[k].value = config.station[k] ?? "";
@@ -382,6 +384,8 @@ on("stationform", "submit", async () => {
     "cluster_host",
     "url",
     "wsjt_ip",
+    "wsjt_group",
+    "wsjt_iface",
     "grid",
   ])
     v[k] = f.elements[k].value.trim();

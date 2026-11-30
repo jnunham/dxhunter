@@ -1,0 +1,12 @@
+# Host networking, needed when WSJT-X sends to a MULTICAST group
+# (e.g. 224.0.0.1 or 239.255.0.1): multicast from your LAN cannot reach a
+# container on Docker's default bridge network. install.sh --multicast
+# turns this on for you by writing COMPOSE_FILE into .env.
+services:
+  hunter:
+    network_mode: host
+    ports: !reset []
+    environment:
+      DXH_PORT: ${DXH_WEB_PORT:-8096}
+      DXH_UDP_PORT: ${DXH_WSJTX_PORT:-2237}
+      DXH_NETWORK: host

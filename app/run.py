@@ -5,6 +5,8 @@ Environment (all optional, set in compose.yaml / .env):
   DXH_TLS         "on" (default, self-signed HTTPS) or "off" (plain HTTP,
                   e.g. behind a reverse proxy that terminates TLS)
   DXH_TLS_NAMES   extra hostnames/IPs for the generated certificate
+  DXH_PORT        web port inside the container (default 8096)
+  DXH_UDP_PORT    WSJT-X UDP port inside the container (default 2237)
 """
 
 import json
@@ -16,7 +18,7 @@ import uvicorn
 
 from . import bootstrap
 
-PORT = 8096
+PORT = int(os.environ.get("DXH_PORT", "8096"))
 
 
 def main():

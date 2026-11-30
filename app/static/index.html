@@ -187,9 +187,17 @@
                 name="excluded"
                 placeholder="Other operators or award accounts" /></label
             ><label
-              >WSJT-X sender IPv4 address<input
+              >WSJT-X multicast group<input
+                name="wsjt_group"
+                placeholder="Blank = unicast to this server" /></label
+            ><label
+              >Multicast listen interface IPv4<input
+                name="wsjt_iface"
+                placeholder="Blank = default" /></label
+            ><label
+              >Only accept WSJT-X from IPv4<input
                 name="wsjt_ip"
-                placeholder="Computer running WSJT-X"
+                placeholder="Blank = any sender reporting my call"
             /></label>
             <div class="wide" id="feedchips"></div>
           </div>

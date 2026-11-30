@@ -79,6 +79,8 @@ class Station(Model):
     extra: list[int] = []
     excluded: list[int] = []
     wsjt_ip: str = ""
+    wsjt_group: str = ""
+    wsjt_iface: str = ""
     feeds: list[str] = SOURCES
     receivers: dict[str, ReceiverLocation] = {}
     overrides: dict[str, int] = {}
@@ -116,10 +118,20 @@ class Station(Model):
             raise ValueError("Expected Wavelog base URL")
         return v.rstrip("/")
 
-    @field_validator("wsjt_ip")
+    @field_validator("wsjt_ip", "wsjt_iface")
     @classmethod
     def valid_ip(cls, v):
-        return str(IPv4Address(v)) if v else ""
+        return str(IPv4Address(v.strip())) if v.strip() else ""
+
+    @field_validator("wsjt_group")
+    @classmethod
+    def valid_group(cls, v):
+        if not v.strip():
+            return ""
+        group = IPv4Address(v.strip())
+        if not group.is_multicast:
+            raise ValueError("WSJT-X multicast group must be 224.0.0.0-239.255.255.255")
+        return str(group)
 
     @field_validator("feeds")
     @classmethod

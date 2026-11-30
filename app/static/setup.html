@@ -153,11 +153,34 @@
             <b>My WSJT-X</b> (decodes from my own radio, ranked first)</label
           >
           <div class="fields inner">
-            <label class="wide"
-              >IPv4 address of the computer running WSJT-X<input
-                id="wsjt_ip"
-                placeholder="e.g. 192.0.2.25"
+            <fieldset class="wide">
+              <legend>How does WSJT-X send its UDP messages?</legend>
+              <div class="choices">
+                <label
+                  ><input type="radio" name="wsjtmode" value="multicast" />
+                  Multicast group (shared with GridTracker, JTAlert…)</label
+                ><label
+                  ><input type="radio" name="wsjtmode" value="unicast" />
+                  Directly to this server</label
+                >
+              </div>
+            </fieldset>
+            <label id="groupbox"
+              >Multicast group (WSJT-X “UDP Server”)<input
+                id="wsjt_group"
+                placeholder="e.g. 224.0.0.1 or 239.255.0.1"
             /></label>
+            <label id="ifacebox"
+              >This server's LAN address to listen on (optional)<input
+                id="wsjt_iface"
+                placeholder="Blank = default network"
+            /></label>
+            <label class="wide"
+              >Only accept packets from this IPv4 address (optional)<input
+                id="wsjt_ip"
+                placeholder="Blank = any WSJT-X reporting my callsign"
+            /></label>
+            <p class="wide warn" id="mcastwarn" hidden></p>
             <div class="wide" id="senders"></div>
             <p class="wide hint" id="wsjthelp"></p>
           </div>
