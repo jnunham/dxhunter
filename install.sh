@@ -74,4 +74,10 @@ if [[ $scheme == https ]]; then
   compose exec -T hunter python -c 'from pathlib import Path; from app.bootstrap import tls_files, fingerprint; l = Path("/run/dxhunter"); print("   " + fingerprint(tls_files(Path("/data"), l if l.is_dir() else None)[1]))' || true
 fi
 echo
-echo "WSJT-X: Settings → Reporting → UDP Server = this computer's address, port $udp"
+first_ip=$(echo "$ips" | head -n1)
+if [[ "$(env_get COMPOSE_FILE '')" == *compose.host.yaml* ]]; then
+  echo "WSJT-X (on your radio computer): keep its multicast UDP Server address, port $udp,"
+  echo "and enter that same multicast address in DX Hunter → Station settings → WSJT-X multicast group."
+else
+  echo "WSJT-X (on your radio computer): Settings → Reporting → UDP Server = ${first_ip:-<this server IP>}, port $udp"
+fi
