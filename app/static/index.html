@@ -13,7 +13,7 @@
       <div class="brand">
         <span class="mark" aria-hidden="true">◉</span> DX Hunter
       </div>
-      <div class="station"><i></i><span id="call">W8JLN</span></div>
+      <div class="station"><i></i><span id="call"></span></div>
       <time id="clock"></time>
     </header>
     <nav aria-label="Station console">
@@ -137,8 +137,13 @@
         </form>
       </section>
       <section id="station" hidden>
-        <small>STATION CONTROL</small>
-        <h1>Station settings</h1>
+        <div class="heading">
+          <div>
+            <small>STATION CONTROL</small>
+            <h1>Station settings</h1>
+          </div>
+          <a class="button" href="/setup">Run setup wizard</a>
+        </div>
         <form id="stationform">
           <div class="panel fields">
             <label>Station callsign<input name="call" required /></label
@@ -151,7 +156,21 @@
                 placeholder="Your operating grid"
             /></label>
             <label
-              >Wavelog base URL<input type="url" name="url" required /></label
+              >DX cluster host<input
+                name="cluster_host"
+                placeholder="e.g. hrd.wa9pie.net" /></label
+            ><label
+              >DX cluster port<input
+                name="cluster_port"
+                type="number"
+                min="1"
+                max="65535" /></label
+            ><label
+              >Wavelog base URL<input
+                type="url"
+                name="url"
+                placeholder="http://192.0.2.10:8086"
+            /></label
             ><label
               >Wavelog read-only API key<input
                 name="key"

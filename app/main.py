@@ -1,16 +1,20 @@
+import asyncio
 import os
-import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
-from .config import Filters, Preset, StationUpdate
-from .core import BANDS, PROFILES, SOURCES
+from . import geo, wavelog
+from .config import Filters, Preset, Setup, Station, StationUpdate, WavelogTest
+from .core import BANDS, PROFILES, SOURCES, center, distance
+from .feeds import CLUSTERS
 from .service import ASSETS, Service
 
 
@@ -21,6 +25,7 @@ async def lifespan(app):
         Path(os.environ.get("DXH_SECRETS", "/run/dxhunter")),
     )
     app.state.svc = svc
+    app.state.setup_lock = asyncio.Lock()
     svc.start()
     try:
         yield
@@ -35,19 +40,24 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
-basic = HTTPBasic()
+basic = HTTPBasic(auto_error=False)
+CHALLENGE = {"WWW-Authenticate": 'Basic realm="DX Hunter"'}
 
 
-def admin(request: Request, c: HTTPBasicCredentials = Depends(basic)):
+def admin(request: Request, c: HTTPBasicCredentials | None = Depends(basic)):
     s = request.app.state.svc
-    if c.username != "admin" or not secrets.compare_digest(
-        c.password.encode(), s.password.encode()
-    ):
-        raise HTTPException(
-            401,
-            "Station login required",
-            headers={"WWW-Authenticate": 'Basic realm="DX Hunter"'},
-        )
+    if not s.has_login:
+        raise HTTPException(409, "Setup required · open /setup")
+    if not c or not s.check_login(c.username, c.password):
+        raise HTTPException(401, "Station login required", headers=CHALLENGE)
+    return s
+
+
+def setup_access(request: Request, c: HTTPBasicCredentials | None = Depends(basic)):
+    """Open until the first login exists, then the normal login applies."""
+    s = request.app.state.svc
+    if s.has_login and (not c or not s.check_login(c.username, c.password)):
+        raise HTTPException(401, "Station login required", headers=CHALLENGE)
     return s
 
 
@@ -91,8 +101,19 @@ async def health(request: Request):
 
 
 @app.get("/")
-async def home(s=Depends(admin)):
+async def home(request: Request, c: HTTPBasicCredentials | None = Depends(basic)):
+    s = request.app.state.svc
+    if not s.has_login:
+        return FileResponse(ASSETS / "static" / "setup.html")
+    admin(request, c)
+    if not s.configured:
+        return RedirectResponse("/setup", 303)
     return FileResponse(ASSETS / "static" / "index.html")
+
+
+@app.get("/setup")
+async def setup_page(s=Depends(setup_access)):
+    return FileResponse(ASSETS / "static" / "setup.html")
 
 
 app.mount("/assets", StaticFiles(directory=ASSETS / "static"), name="assets")
@@ -109,23 +130,22 @@ async def settings(s=Depends(admin)):
         sources=SOURCES,
         hunts=PROFILES,
         entities=s.catalog.names,
+        regions=geo.available(),
     )
 
 
-@app.put("/api/station")
-async def station(body: StationUpdate, s=Depends(admin)):
-    cfg = body.station.model_dump()
+def apply_station(s, cfg, key):
     if any(v not in s.catalog.names for v in cfg["overrides"].values()):
         raise HTTPException(422, "Unknown current DXCC entity")
-    if cfg["url"] != s.cfg["url"] and not body.key:
+    if cfg["url"] and cfg["url"] != s.cfg["url"] and not key:
         raise HTTPException(422, "Enter the key for the new Wavelog URL")
     scope_changed = any(
         cfg[k] != s.cfg.get(k, []) for k in ("url", "extra", "excluded", "call")
     )
-    changed = body.key or scope_changed
+    changed = key or scope_changed
     updates = {"station": cfg}
-    if body.key:
-        updates["credential"] = s.cipher.encrypt(body.key.encode()).decode()
+    if key:
+        updates["credential"] = s.cipher.encrypt(key.encode()).decode()
     if scope_changed:
         updates.update(snapshot=None, sync_state="Awaiting sync")
     s.db.put(**updates)
@@ -136,6 +156,11 @@ async def station(body: StationUpdate, s=Depends(admin)):
         s.sync_state = "Awaiting sync"
         s.trigger.set()
     s.cache = None
+
+
+@app.put("/api/station")
+async def station(body: StationUpdate, s=Depends(admin)):
+    apply_station(s, body.station.model_dump(), body.key)
     return {"saved": True}
 
 
@@ -214,3 +239,116 @@ async def inspect(q: str = "", offset: int = 0, s=Depends(admin)):
     ]
     offset = max(0, offset)
     return dict(total=len(rows), rows=rows[offset : offset + 100], raw=list(s.raw))
+
+
+# ---- first-launch setup wizard ----------------------------------------------
+
+
+@app.get("/api/setup/state")
+async def setup_state(s=Depends(setup_access)):
+    seen = []
+    for r in s.raw:
+        if r["source"] == "WSJT-X" and r["reason"] == "Unconfigured sender IP":
+            if r["sample"] not in seen:
+                seen.append(r["sample"])
+    return dict(
+        needs_account=not s.has_login,
+        configured=s.configured,
+        username=(s.auth or {}).get("username", "admin"),
+        station=s.cfg,
+        filters=s.filters,
+        has_key=bool(s.db.get("credential")),
+        clusters=CLUSTERS,
+        bands=list(BANDS),
+        sources=SOURCES,
+        hunts=PROFILES,
+        wsjt_senders=seen,
+        wsjt_state=s.sources.get("WSJT-X"),
+        tls=os.environ.get("DXH_TLS", "on") != "off",
+    )
+
+
+@app.get("/api/setup/nodes")
+async def setup_nodes(grid: str = "", limit: int = 30, s=Depends(setup_access)):
+    home = center(grid.strip())
+    if not home:
+        raise HTTPException(422, "Enter a valid grid square first")
+    rows = []
+    for call, n in s.nodes.items():
+        point = center(n.get("grid", ""))
+        if point:
+            rows.append(dict(call=call, **n, km=distance(home, point)))
+    rows.sort(key=lambda r: r["km"])
+    return dict(
+        status=s.refs.get("nodes", "Loading"),
+        total=len(s.nodes),
+        nodes=rows[: max(1, min(limit, 100))],
+    )
+
+
+@app.post("/api/setup/wavelog")
+async def setup_wavelog(body: WavelogTest, s=Depends(setup_access)):
+    try:
+        url = Station(url=body.url).url
+    except ValueError:
+        raise HTTPException(422, "Enter the Wavelog address, e.g. http://host:port")
+    key = body.key.strip()
+    if not key and s.db.get("credential") and url == s.cfg["url"]:
+        key = s.cipher.decrypt(s.db.get("credential").encode()).decode()
+    if not key:
+        raise HTTPException(422, "Enter your Wavelog API key")
+    candidates = [url]
+    if not url.lower().endswith("index.php"):
+        candidates.append(url + "/index.php")
+    error = "No response"
+    for base in candidates:
+        try:
+            rows = await asyncio.to_thread(
+                wavelog.fetch, base + "/api/station_info/" + quote(key, safe="")
+            )
+        except HTTPError as exc:
+            error = (
+                "HTTP "
+                + str(exc.code)
+                + (" · check the API key" if exc.code in (401, 403) else "")
+            )
+            continue
+        except (URLError, OSError) as exc:
+            error = "Cannot reach Wavelog · " + str(getattr(exc, "reason", exc))
+            continue
+        except ValueError:
+            error = "That address did not return Wavelog API data"
+            continue
+        if isinstance(rows, list) and rows:
+            return dict(
+                url=base,
+                stations=[
+                    dict(id=int(r["station_id"]), name=str(r["station_profile_name"]))
+                    for r in rows
+                ],
+            )
+        error = "Connected, but the key sees no station locations"
+    raise HTTPException(422, error)
+
+
+@app.post("/api/setup")
+async def setup_save(
+    body: Setup,
+    request: Request,
+    c: HTTPBasicCredentials | None = Depends(basic),
+    s=Depends(setup_access),
+):
+    async with request.app.state.setup_lock:
+        # Someone else may have finished first-time setup while this form was open.
+        if s.has_login and (not c or not s.check_login(c.username, c.password)):
+            raise HTTPException(401, "Station login required", headers=CHALLENGE)
+        if not s.has_login and not body.account:
+            raise HTTPException(422, "Create a login to protect DX Hunter")
+        apply_station(s, body.station.model_dump(), body.key.strip())
+        value = body.filters.model_dump()
+        s.filters = value
+        s.db.put(filters=value, setup_complete=True)
+        if body.account:
+            s.set_login(body.account.username, body.account.password)
+        s.cache = None
+    return {"saved": True}

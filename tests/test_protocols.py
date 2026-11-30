@@ -123,7 +123,7 @@ class StreamReconnect(unittest.IsolatedAsyncioTestCase):
         async with server:
             port = server.sockets[0].getsockname()[1]
             with patch.dict(ENDPOINTS, {"RBN": ("127.0.0.1", port)}):
-                cfg = {"call": "W8JLN", "cluster_login": "W8JLN-9", "feeds": ["RBN"]}
+                cfg = {"call": "N0CALL", "cluster_login": "N0CALL-9", "feeds": ["RBN"]}
                 task = asyncio.create_task(
                     listen_cluster("RBN", lambda: cfg, add, {}, lambda *a: None)
                 )
@@ -132,5 +132,5 @@ class StreamReconnect(unittest.IsolatedAsyncioTestCase):
                 finally:
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
-        self.assertEqual(logins, [b"W8JLN-9\r\n"] * 2)
+        self.assertEqual(logins, [b"N0CALL-9\r\n"] * 2)
         self.assertEqual(reports[0]["spotter"], "N2CR")

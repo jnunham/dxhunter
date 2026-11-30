@@ -14,10 +14,27 @@ LINE = re.compile(
 )
 MODE = re.compile(r"\b(FT8|FT4|CW|RTTY|SSB|PSK31|JT65|Q65|MSK144)\b", re.I)
 SNR = re.compile(r"([+-]?\d+)\s*dB\b", re.I)
+# Fixed public endpoints. The traditional DX cluster is chosen by the user
+# (host and port in Station settings), so it is not listed here.
 ENDPOINTS = {
     "RBN": ("telnet.reversebeacon.net", 7001),
-    "WA9PIE-2": ("hrd.wa9pie.net", 8000),
 }
+CLUSTERS = [
+    # Suggestions shown in the setup wizard. Any DXSpider/AR-Cluster/CC
+    # Cluster telnet node that sends standard "DX de" lines works.
+    dict(name="WA9PIE-2", host="hrd.wa9pie.net", port=8000),
+]
+
+
+def address(source, cfg):
+    if source in ENDPOINTS:
+        return ENDPOINTS[source]
+    host = cfg.get("cluster_host", "")
+    return (host, int(cfg.get("cluster_port") or 0)) if host else None
+
+
+def login_for(cfg):
+    return cfg.get("cluster_login") or cfg.get("call") or ""
 
 
 def timestamp(seconds, now):
@@ -51,15 +68,22 @@ async def listen_cluster(source, settings, add, state, drop):
     while True:
         writer = None
         try:
-            if source not in settings()["feeds"]:
+            cfg = settings()
+            target = address(source, cfg)
+            login = login_for(cfg)
+            if source not in cfg["feeds"]:
                 state[source] = "Disabled"
+                await asyncio.sleep(2)
+                continue
+            if not login or not target:
+                state[source] = "Awaiting setup"
                 await asyncio.sleep(2)
                 continue
             state[source] = "Connecting"
             reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(*ENDPOINTS[source]), 15
+                asyncio.open_connection(*target), 15
             )
-            # Both nodes prompt without a trailing newline.
+            # Cluster nodes prompt without a trailing newline.
             prompt = b""
             async with asyncio.timeout(30):
                 while not re.search(rb"(?:call|callsign|login)\s*:\s*$", prompt, re.I):
@@ -67,13 +91,19 @@ async def listen_cluster(source, settings, add, state, drop):
                     if not chunk:
                         raise ConnectionError()
                     prompt = (prompt + chunk)[-4096:]
-            login = settings()["cluster_login"] or settings()["call"]
             writer.write((login + "\r\n").encode("ascii"))
             await writer.drain()
             state[source] = "Logged in · waiting for spots"
-            while source in settings()["feeds"] and login == (
-                settings()["cluster_login"] or settings()["call"]
-            ):
+
+            def unchanged():
+                now = settings()
+                return (
+                    source in now["feeds"]
+                    and login == login_for(now)
+                    and target == address(source, now)
+                )
+
+            while unchanged():
                 line = await asyncio.wait_for(reader.readline(), 180)
                 if not line:
                     raise ConnectionError()

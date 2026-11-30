@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101918" />
+    <title>DX Hunter · Setup</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script src="/assets/setup.js" defer></script>
+  </head>
+  <body class="wizard">
+    <header>
+      <div class="brand">
+        <span class="mark" aria-hidden="true">◉</span> DX Hunter
+      </div>
+      <div class="station"><i></i><span>Setup</span></div>
+    </header>
+    <main>
+      <ol class="steps" id="steps" aria-label="Setup progress"></ol>
+      <p id="notice" role="alert" hidden></p>
+
+      <section data-step="account" data-title="Login">
+        <small>STEP · PROTECT YOUR CONSOLE</small>
+        <h1>Create your login</h1>
+        <p>
+          DX Hunter stores your Wavelog API key, so the console is password
+          protected. Your browser will ask for this login after setup.
+        </p>
+        <div class="panel fields">
+          <label
+            >Username<input
+              id="username"
+              value="admin"
+              autocomplete="username"
+              maxlength="32"
+          /></label>
+          <span></span>
+          <label
+            >Password (10+ characters)<input
+              id="password"
+              type="password"
+              autocomplete="new-password"
+          /></label>
+          <label
+            >Confirm password<input
+              id="password2"
+              type="password"
+              autocomplete="new-password"
+          /></label>
+          <label class="check wide" id="changepw" hidden
+            ><input type="checkbox" id="changepwbox" /> Change my login</label
+          >
+        </div>
+      </section>
+
+      <section data-step="station" data-title="Station">
+        <small>STEP · YOUR STATION</small>
+        <h1>About your station</h1>
+        <div class="panel fields">
+          <label
+            >Your callsign<input
+              id="call"
+              placeholder="e.g. K1ABC"
+              autocapitalize="characters"
+              required
+          /></label>
+          <label
+            >Your grid square<span class="inline"
+              ><input
+                id="grid"
+                placeholder="e.g. FN31pr"
+                maxlength="8"
+                required /><button type="button" id="locate" hidden>
+                Use my location
+              </button></span
+            ></label
+          >
+          <label class="wide"
+            >Cluster / RBN login<input
+              id="cluster_login"
+              placeholder="Callsign with optional SSID, e.g. K1ABC-9"
+              autocapitalize="characters"
+          /></label>
+          <p class="wide hint">
+            The grid sets your home position for distance and “nearest
+            receivers.” A 6-character grid (like FN31pr) is more precise. Use a
+            separate SSID such as <code>-9</code> if another program already
+            logs into the cluster with your callsign.
+          </p>
+        </div>
+      </section>
+
+      <section data-step="wavelog" data-title="Wavelog">
+        <small>STEP · YOUR LOGBOOK</small>
+        <h1>Connect Wavelog</h1>
+        <p>
+          DX Hunter reads your log (never writes to it) to know which DXCC
+          entities you have worked and confirmed. In Wavelog, create a
+          <b>read-only</b> API key under your account menu → <i>API Keys</i>.
+        </p>
+        <div class="panel fields">
+          <label class="wide"
+            >Wavelog address<input
+              id="url"
+              type="url"
+              placeholder="http://192.0.2.10:8086"
+          /></label>
+          <label class="wide"
+            >Read-only API key<input
+              id="key"
+              type="password"
+              autocomplete="off"
+          /></label>
+          <div class="wide actions tight">
+            <button type="button" id="testwl">Test connection</button>
+            <span id="wlstatus" class="hint"></span>
+          </div>
+          <div class="wide" id="wlstations"></div>
+          <label class="check wide"
+            ><input type="checkbox" id="skipwl" /> Skip for now (only “All
+            spots” works until Wavelog is connected)</label
+          >
+        </div>
+      </section>
+
+      <section data-step="sources" data-title="Spot sources">
+        <small>STEP · WHERE SPOTS COME FROM</small>
+        <h1>Spot sources</h1>
+        <div class="panel source">
+          <label class="check"
+            ><input type="checkbox" id="feed_rbn" checked />
+            <b>Reverse Beacon Network</b> (digital skimmers, FT8/FT4)</label
+          >
+        </div>
+        <div class="panel source">
+          <label class="check"
+            ><input type="checkbox" id="feed_cluster" checked />
+            <b>Traditional DX cluster</b> (telnet)</label
+          >
+          <div class="fields inner">
+            <label
+              >Preset<select id="clusterpreset"></select></label
+            ><span></span>
+            <label>Cluster host<input id="cluster_host" /></label>
+            <label
+              >Port<input id="cluster_port" type="number" min="1" max="65535"
+            /></label>
+          </div>
+        </div>
+        <div class="panel source">
+          <label class="check"
+            ><input type="checkbox" id="feed_wsjt" checked />
+            <b>My WSJT-X</b> (decodes from my own radio, ranked first)</label
+          >
+          <div class="fields inner">
+            <label class="wide"
+              >IPv4 address of the computer running WSJT-X<input
+                id="wsjt_ip"
+                placeholder="e.g. 192.0.2.25"
+            /></label>
+            <div class="wide" id="senders"></div>
+            <p class="wide hint" id="wsjthelp"></p>
+          </div>
+        </div>
+      </section>
+
+      <section data-step="nearby" data-title="Receivers">
+        <small>STEP · WHO SHOULD BE HEARING THE DX</small>
+        <h1>Receivers near you</h1>
+        <p>
+          A spot is only useful if a station near you can hear the DX. Choose
+          which receiving stations count. You can refine this later under
+          <b>Filters</b>.
+        </p>
+        <div class="panel fields">
+          <fieldset class="wide">
+            <div class="choices" id="geomode">
+              <label
+                ><input type="radio" name="geomode" value="any" /> Any
+                receiver worldwide</label
+              ><label
+                ><input type="radio" name="geomode" value="radius" checked />
+                Receivers within a distance of me</label
+              ><label
+                ><input type="radio" name="geomode" value="pick" /> Only
+                RBN skimmers I pick</label
+              >
+            </div>
+          </fieldset>
+          <label id="radiusbox"
+            >Distance (km)<input
+              id="radius"
+              type="number"
+              min="1"
+              max="20000"
+              value="800"
+          /></label>
+          <p class="wide hint" id="geohint"></p>
+          <div class="wide">
+            <div class="actions tight">
+              <strong>Nearest RBN skimmers</strong
+              ><button type="button" id="loadnodes">Refresh list</button
+              ><span id="nodestatus" class="hint"></span>
+            </div>
+            <div class="panel scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Use</th>
+                    <th>Skimmer</th>
+                    <th>Grid</th>
+                    <th>Distance</th>
+                    <th>Zone</th>
+                  </tr>
+                </thead>
+                <tbody id="nodes"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section data-step="hunt" data-title="Hunting">
+        <small>STEP · WHAT YOU'RE HUNTING</small>
+        <h1>Hunting preferences</h1>
+        <div class="panel fields">
+          <label class="wide"
+            >Hunting profile<select id="profile"></select
+          ></label>
+          <p class="wide hint" id="profilehint"></p>
+          <div class="wide" id="huntchips"></div>
+        </div>
+      </section>
+
+      <section data-step="review" data-title="Finish">
+        <small>STEP · REVIEW</small>
+        <h1>Ready to hunt</h1>
+        <dl class="panel review" id="review"></dl>
+      </section>
+
+      <div class="actions wizardnav">
+        <button type="button" id="back">Back</button
+        ><button type="button" id="next" class="primary">Next</button>
+      </div>
+    </main>
+    <footer>DX Hunter <span>First-launch setup</span></footer>
+  </body>
+</html>

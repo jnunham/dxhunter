@@ -40,3 +40,19 @@ def region(point):
                 if not any(contains(hole, x, y) for hole in rings[1:]):
                     return dict(region=code, country=code[:2], continent="NA")
     return {}
+
+
+NAMES = {
+    "US-MI": "Michigan",
+    "US-OH": "Ohio",
+    "US-IN": "Indiana",
+    "US-IL": "Illinois",
+    "US-WI": "Wisconsin",
+    "CA-ON": "Ontario",
+}
+
+
+def available():
+    """Region codes with built-in polygons, for the filter chips."""
+    codes = sorted({p[4] for p in POLYGONS})
+    return {c: NAMES.get(c, c) for c in codes}

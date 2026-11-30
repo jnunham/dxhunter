@@ -22,7 +22,7 @@ with (ASSETS / "cty.csv").open(encoding="utf8") as f:
     CATALOG = Catalog(json.loads((ASSETS / "entities.json").read_text()), csv.reader(f))
 
 
-def spot(i=1, rx="W8RX", source="RBN"):
+def spot(i=1, rx="W9RX", source="RBN"):
     return dict(
         id=i,
         call="JA1XYZ",
@@ -113,8 +113,8 @@ class Filtering(unittest.TestCase):
     def run_filter(self, spots, **changes):
         cfg = Station().model_dump()
         cfg.update(
-            grid="EN82",
-            receivers={"W8RX": {"grid": "EN82jl"}, "W6RX": {"grid": "CM87"}},
+            grid="EN52",
+            receivers={"W9RX": {"grid": "EN61fv"}, "W6RX": {"grid": "CM87"}},
         )
         return evaluate(
             spots,
@@ -129,7 +129,7 @@ class Filtering(unittest.TestCase):
     def test_geo_before_dedup_both_arrival_orders(self):
         outside, inside = spot(2, "W6RX"), spot()
         for pair in ([outside, inside], [inside, outside]):
-            rows, counts, audit = self.run_filter(pair, regions=["US-MI"])
+            rows, counts, audit = self.run_filter(pair, regions=["US-IL"])
             self.assertEqual([r["id"] for r in rows], [1])
             self.assertEqual(sum(counts.values()), 1)
             self.assertIn(
@@ -149,14 +149,14 @@ class Filtering(unittest.TestCase):
 
     def test_reason_lists_cover_all_active_filters(self):
         rows, _, audit = self.run_filter(
-            [spot()], block=["W8RX"], snr=0, lotw=True, sources=[]
+            [spot()], block=["W9RX"], snr=0, lotw=True, sources=[]
         )
         self.assertFalse(rows)
         self.assertEqual(len(audit[0]["reasons"]), 4)
 
     def test_entity_exceptions_and_portable(self):
         self.assertEqual(CATALOG.resolve("DX0JP"), 247)
-        self.assertIsNone(CATALOG.resolve("W8JLN/MM"))
+        self.assertIsNone(CATALOG.resolve("N0CALL/MM"))
 
     def test_geography(self):
         for coords, code in [
@@ -184,7 +184,7 @@ class Feeds(unittest.TestCase):
     def test_live_dxspider_bell_suffix(self):
         row = cluster(
             "DX de KO4USA:    14275.0  KR9K         POTA                           2122Z\a\a\r\n",
-            "WA9PIE-2",
+            "Cluster",
             86400,
         )
         self.assertEqual(
@@ -192,8 +192,8 @@ class Feeds(unittest.TestCase):
         )
 
     def test_cluster(self):
-        row = cluster("DX de W8RX-#: 14074.0 JA1XYZ FT8 -17 dB CQ 2359Z", "RBN", 86402)
-        self.assertEqual(row["spotter"], "W8RX")
+        row = cluster("DX de W9RX-#: 14074.0 JA1XYZ FT8 -17 dB CQ 2359Z", "RBN", 86402)
+        self.assertEqual(row["spotter"], "W9RX")
         self.assertEqual(row["snr"], -17)
         self.assertEqual(row["time"], 86340)
         self.assertIsNone(cluster("login:", "RBN", 0))
@@ -210,8 +210,8 @@ class Feeds(unittest.TestCase):
         )
         status += (
             struct.pack(">???II", False, False, True, 1000, 1200)
-            + string("W8JLN")
-            + string("EN82")
+            + string("N0CALL")
+            + string("FN31")
         )
         decode = (
             packet(2)
@@ -228,7 +228,7 @@ class Feeds(unittest.TestCase):
         self.assertEqual(len(errors), 3)
         self.assertEqual(
             (seen[0]["call"], seen[0]["grid"], seen[0]["khz"]),
-            ("JA1XYZ", "EN82", 14074.75),
+            ("JA1XYZ", "FN31", 14074.75),
         )
         self.assertEqual(len(seen), 1)
 
@@ -241,6 +241,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         (p / "encryption.key").write_bytes(Fernet.generate_key())
         self.store = Service(p, p)
         app.state.svc = self.store
+        app.state.setup_lock = asyncio.Lock()
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
@@ -320,3 +321,73 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (await self.client.get("/api/dashboard")).json()["stats"]["confirmed"], 1
         )
+
+
+class SetupApi(unittest.IsolatedAsyncioTestCase):
+    """First launch: no login exists until the wizard is completed."""
+
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.svc = Service(Path(self.tmp.name))
+        app.state.svc = self.svc
+        app.state.setup_lock = asyncio.Lock()
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+            headers={"X-DX-Hunter": "1"},
+        )
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        await self.svc.stop()
+        self.tmp.cleanup()
+
+    def body(self, **account):
+        station = Station(
+            call="N0CALL", grid="FN31pr", cluster_host="dx.example", feeds=["RBN"]
+        ).model_dump()
+        out = dict(station=station, filters=Filters(profile="All spots").model_dump())
+        if account:
+            out["account"] = account
+        return out
+
+    async def test_wizard_then_login(self):
+        home = await self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn("setup.js", home.text)
+        self.assertEqual((await self.client.get("/api/settings")).status_code, 409)
+        state = (await self.client.get("/api/setup/state")).json()
+        self.assertTrue(state["needs_account"])
+        self.assertEqual(state["station"]["call"], "")
+        self.assertEqual(
+            (await self.client.post("/api/setup", json=self.body())).status_code, 422
+        )
+        short = self.body(username="admin", password="short")
+        self.assertEqual(
+            (await self.client.post("/api/setup", json=short)).status_code, 422
+        )
+        ok = self.body(username="op", password="a-long-password")
+        self.assertEqual(
+            (await self.client.post("/api/setup", json=ok)).status_code, 200
+        )
+        self.assertTrue(self.svc.configured)
+        self.assertEqual((await self.client.get("/api/settings")).status_code, 401)
+        self.assertEqual((await self.client.get("/api/setup/state")).status_code, 401)
+        again = self.body(username="intruder", password="another-password")
+        self.assertEqual(
+            (await self.client.post("/api/setup", json=again)).status_code, 401
+        )
+        authed = await self.client.get("/api/settings", auth=("op", "a-long-password"))
+        self.assertEqual(authed.json()["station"]["call"], "N0CALL")
+        self.assertEqual(authed.json()["station"]["cluster_host"], "dx.example")
+        self.assertNotIn("a-long-password", json.dumps(self.svc.db.get("auth")))
+
+    async def test_nearest_skimmers_sorted(self):
+        self.svc.nodes = {
+            "FAR": {"grid": "PM95", "zone": "25"},
+            "NEAR": {"grid": "FN31", "zone": "5"},
+        }
+        r = await self.client.get("/api/setup/nodes?grid=FN31pr")
+        self.assertEqual([n["call"] for n in r.json()["nodes"]], ["NEAR", "FAR"])
+        bad = await self.client.get("/api/setup/nodes?grid=nope")
+        self.assertEqual(bad.status_code, 422)

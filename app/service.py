@@ -1,6 +1,8 @@
 import asyncio
 import csv
+import hashlib
 import json
+import secrets
 import time
 from collections import Counter, deque
 from pathlib import Path
@@ -8,10 +10,10 @@ from urllib.error import HTTPError
 
 from cryptography.fernet import Fernet
 
-from . import reference, wavelog
+from . import bootstrap, reference, wavelog
 from .config import Filters, Station
 from .core import SOURCES, Catalog, evaluate
-from .feeds import ENDPOINTS, Receiver, listen_cluster
+from .feeds import Receiver, listen_cluster
 from .store import Store
 
 ASSETS = Path(__file__).parent
@@ -22,17 +24,23 @@ def log(event, **fields):
 
 
 class Service:
-    def __init__(self, data, secrets):
+    def __init__(self, data, legacy_secrets=None):
+        data.mkdir(parents=True, exist_ok=True)
+        if legacy_secrets and not legacy_secrets.is_dir():
+            legacy_secrets = None
         self.db = Store(data / "hunter.sqlite")
-        self.cipher = Fernet((secrets / "encryption.key").read_bytes().strip())
-        self.password = (secrets / "admin.password").read_text().strip()
-        if len(self.password) < 16:
-            raise RuntimeError("Missing installation password")
-        self.cfg = self.db.get("station", Station().model_dump())
-        self.filters = self.db.get("filters", Filters().model_dump())
+        self.cipher = Fernet(bootstrap.encryption_key(data, legacy_secrets))
+        # Installs made by the original installer kept a generated password
+        # in a file. It keeps working until a password is set in the wizard.
+        self.legacy_password = bootstrap.legacy_password(data, legacy_secrets)
+        self.verified = set()
+        stored = self.db.get("station")
+        self.cfg = {**Station().model_dump(), **(stored or {})}
+        self.filters = {**Filters().model_dump(), **self.db.get("filters", {})}
+        self.presets = self.db.get("profiles", {})
+        self.migrate(stored)
         self.snapshot = self.db.get("snapshot")
         self.sync_state = self.db.get("sync_state", "Waiting for API key")
-        self.presets = self.db.get("profiles", {})
         entities = json.loads((ASSETS / "entities.json").read_text())
         with (ASSETS / "cty.csv").open(encoding="utf-8") as f:
             self.catalog = Catalog(entities, csv.reader(f))
@@ -51,6 +59,71 @@ class Service:
         self.trigger = asyncio.Event()
         self.busy = False
         self.jobs = []
+
+    def migrate(self, stored):
+        """Upgrade settings written by earlier single-station releases."""
+        old = "WA9PIE-2"
+        changed = False
+        if stored is not None and old in stored.get("feeds", []):
+            self.cfg["feeds"] = [
+                "Cluster" if f == old else f for f in self.cfg["feeds"]
+            ]
+            if not stored.get("cluster_host"):
+                self.cfg.update(cluster_host="hrd.wa9pie.net", cluster_port=8000)
+            changed = True
+        for f in [self.filters, *self.presets.values()]:
+            if old in f.get("sources", []):
+                f["sources"] = ["Cluster" if x == old else x for x in f["sources"]]
+                changed = True
+        if changed:
+            self.db.put(station=self.cfg, filters=self.filters, profiles=self.presets)
+        if stored and stored.get("call") and self.db.get("setup_complete") is None:
+            # A station configured before the wizard existed is already set up.
+            self.db.put(setup_complete=True)
+
+    # ---- web login -------------------------------------------------------
+    @property
+    def auth(self):
+        return self.db.get("auth")
+
+    @property
+    def has_login(self):
+        return bool(self.auth or self.legacy_password)
+
+    @property
+    def configured(self):
+        return self.has_login and bool(self.db.get("setup_complete"))
+
+    def check_login(self, username, password):
+        record = self.auth
+        if record:
+            token = (
+                record["hash"],
+                username,
+                hashlib.sha256(password.encode()).hexdigest(),
+            )
+            if token in self.verified:
+                return True
+            ok = username == record["username"] and bootstrap.verify_password(
+                password, record
+            )
+            if ok:
+                if len(self.verified) > 32:
+                    self.verified.clear()
+                self.verified.add(token)
+            return ok
+        if self.legacy_password:
+            return username == "admin" and secrets.compare_digest(
+                password.encode(), self.legacy_password.encode()
+            )
+        return False
+
+    def set_login(self, username, password):
+        record = bootstrap.hash_password(password)
+        record["username"] = username
+        self.db.put(auth=record)
+        self.verified.clear()
+        self.legacy_password = ""
 
     def add(self, s):
         self.seq += 1
@@ -207,7 +280,7 @@ class Service:
         ]
         tasks.extend(
             listen_cluster(s, lambda: self.cfg, self.add, self.sources, self.drop)
-            for s in ENDPOINTS
+            for s in ("RBN", "Cluster")
         )
         self.jobs = [asyncio.create_task(t) for t in tasks]
 

@@ -70,12 +70,12 @@ class ReceiverLocation(Model):
 
 
 class Station(Model):
-    call: str = "W8JLN"
-    cluster_login: str = Field(
-        "W8JLN-9", pattern=r"^(?:[A-Z0-9/]{3,18}(?:-[0-9]{1,2})?)?$"
-    )
+    call: str = ""
+    cluster_login: str = Field("", pattern=r"^(?:[A-Z0-9/]{3,18}(?:-[0-9]{1,2})?)?$")
+    cluster_host: str = Field("", pattern=r"^[A-Za-z0-9.-]{0,253}$")
+    cluster_port: int = Field(8000, ge=1, le=65535)
     grid: str = ""
-    url: str = "http://192.168.0.254:8086/index.php"
+    url: str = ""
     extra: list[int] = []
     excluded: list[int] = []
     wsjt_ip: str = ""
@@ -86,7 +86,8 @@ class Station(Model):
     @field_validator("call")
     @classmethod
     def valid_call(cls, v):
-        if not CALL.fullmatch(v):
+        v = v.strip().upper()
+        if v and not CALL.fullmatch(v):
             raise ValueError("Invalid callsign")
         return v
 
@@ -100,6 +101,9 @@ class Station(Model):
     @field_validator("url")
     @classmethod
     def valid_url(cls, v):
+        v = v.strip()
+        if not v:
+            return ""
         u = urlsplit(v)
         if (
             u.scheme not in ("http", "https")
@@ -133,3 +137,31 @@ class StationUpdate(Model):
 class Preset(Model):
     name: str = Field(min_length=1, max_length=64)
     filters: Filters
+
+
+class Account(Model):
+    username: str = Field("admin", pattern=r"^[A-Za-z0-9._-]{1,32}$")
+    password: str = Field(min_length=10, max_length=256)
+
+
+class Setup(Model):
+    """Everything the first-launch wizard collects, saved in one step."""
+
+    account: Account | None = None
+    station: Station
+    key: str = Field("", max_length=512)
+    filters: Filters
+
+    @field_validator("station")
+    @classmethod
+    def needs_call(cls, v):
+        if not v.call:
+            raise ValueError("Enter your callsign")
+        if not v.grid:
+            raise ValueError("Enter your Maidenhead grid square")
+        return v
+
+
+class WavelogTest(Model):
+    url: str = Field(min_length=1, max_length=500)
+    key: str = Field("", max_length=512)

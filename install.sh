@@ -1,76 +1,52 @@
 #!/usr/bin/env bash
-set -euo pipefail
-umask 077
-base=/opt/homelab/dxhunter
-src=$(cd "$(dirname "$0")" && pwd)
-[[ $EUID == 0 ]] || {
-  echo "Run with sudo bash install.sh"
-  exit 1
-}
-for cmd in docker git openssl python3 flock ss; do command -v "$cmd" >/dev/null || {
-  echo "Missing $cmd. See README prerequisites."
-  exit 1
-}; done
-docker compose version >/dev/null
-docker info >/dev/null
-if [[ -e "$base" && ! -f "$base/.dxhunter-install" ]]; then
-  echo "Existing unrecognized $base. Installation stopped."
+# DX Hunter installer: checks Docker, picks free ports, builds and starts.
+# All station settings are entered afterwards in the browser setup wizard.
+source "$(dirname "$0")/lib.sh"
+
+if ! command -v docker >/dev/null; then
+  echo "Docker is not installed."
+  read -rp "Install Docker now using Docker's official script (get.docker.com)? [y/N] " a
+  [[ $a =~ ^[Yy] ]] || { echo "See https://docs.docker.com/engine/install/"; exit 1; }
+  curl -fsSL https://get.docker.com | sudo sh
+  exec bash "$0" "$@"
+fi
+if [[ ${#DOCKER[@]} -eq 0 ]]; then
+  echo "Docker is installed but not usable (is the service running? try: sudo systemctl start docker)"
   exit 1
 fi
-install -d -m 0755 "$base"
-exec 9>"$base/.install.lock"
-flock -n 9 || {
-  echo "Another DX Hunter operation is running"
-  exit 1
-}
-touch "$base/.dxhunter-install"
-if [[ ! -d "$base/src/.git" ]]; then
-  for pair in tcp:8096 udp:2237; do
-    proto=${pair%:*}
-    port=${pair#*:}
-    opts=-ltnH
-    [[ "$proto" == udp ]] && opts=-lunH
-    if [[ -n "$(ss "$opts" "sport = :$port")" ]]; then
-      echo "$proto port $port is already in use. No service was stopped."
-      exit 1
-    fi
+compose version >/dev/null 2>&1 || { echo "Docker Compose v2 plugin is missing (package docker-compose-plugin)."; exit 1; }
+
+web=$(env_get DXH_WEB_PORT 8096)
+udp=$(env_get DXH_WSJTX_PORT 2237)
+if ! running; then
+  while port_busy tcp "$web"; do
+    read -rp "TCP port $web is in use. Web port for DX Hunter: " web
   done
-  if [[ -n "$(docker ps -aq --filter label=com.docker.compose.project=dxhunter)" ]]; then
-    echo "Compose project dxhunter already exists"
-    exit 1
-  fi
-  git -c safe.directory="$src" -C "$src" bundle create "$base/.install.bundle" HEAD --branches
-  (
-    umask 022
-    git clone "$base/.install.bundle" "$base/src"
-  )
-  rm -f "$base/.install.bundle"
-elif [[ "$src" != "$base/src" && "$(git -c safe.directory="$src" -C "$src" rev-parse HEAD)" != "$(git -C "$base/src" rev-parse HEAD)" ]]; then
-  echo "Already installed. Use the upgrade procedure in README."
-  exit 1
+  while port_busy udp "$udp"; do
+    read -rp "UDP port $udp is in use. Port for WSJT-X packets: " udp
+  done
 fi
-install -d -m 0700 -o 10001 -g 10001 "$base/data"
-install -d -m 0750 -o root -g 10001 "$base/secrets"
-cd "$base/secrets"
-if [[ ! -s admin.password ]]; then openssl rand -hex 24 >admin.password; fi
-if [[ ! -s encryption.key ]]; then
-  [[ ! -e "$base/data/hunter.sqlite" ]] || {
-    echo "Restore the original encryption key from backup"
-    exit 1
-  }
-  python3 -c 'import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())' >encryption.key
+[[ $web == 8096 ]] || env_set DXH_WEB_PORT "$web"
+[[ $udp == 2237 ]] || env_set DXH_WSJTX_PORT "$udp"
+
+ips=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.' || true)
+if [[ -z "$(env_get DXH_TLS_NAMES '')" && -n "$ips" ]]; then
+  env_set DXH_TLS_NAMES "$(echo "$ips" | paste -sd, -),$(hostname -s)"
 fi
-if [[ ! -s tls.key || ! -s tls.crt ]]; then
-  ip=$(hostname -I | awk '{print $1}')
-  openssl req -x509 -newkey rsa:3072 -nodes -days 825 -subj "/CN=DX Hunter" \
-    -addext "subjectAltName=IP:192.168.0.254,IP:127.0.0.1,IP:$ip,DNS:$(hostname -s)" \
-    -keyout tls.key -out tls.crt
+
+echo "Building and starting DX Hunter (first build takes a few minutes)…"
+compose up -d --build --wait
+
+scheme=https
+[[ "$(env_get DXH_TLS on)" == off ]] && scheme=http
+echo
+echo "DX Hunter is running. Open one of these in your browser to run setup:"
+for ip in ${ips:-127.0.0.1}; do echo "   $scheme://$ip:$web"; done
+if [[ $scheme == https ]]; then
+  echo
+  echo "Your browser will warn about the self-signed certificate; that is expected."
+  echo "Its SHA-256 fingerprint (compare it in the browser's certificate details):"
+  compose exec -T hunter python -c 'from pathlib import Path; from app.bootstrap import tls_files, fingerprint; l = Path("/run/dxhunter"); print("   " + fingerprint(tls_files(Path("/data"), l if l.is_dir() else None)[1]))' || true
 fi
-chown root:10001 admin.password encryption.key tls.key tls.crt
-chmod 0440 admin.password encryption.key tls.key tls.crt
-cd "$base/src"
-docker compose up --build -d --wait
-echo "Open https://192.168.0.254:8096 and sign in as admin."
-echo "Verify the certificate fingerprint on first connection:"
-openssl x509 -in "$base/secrets/tls.crt" -noout -fingerprint -sha256
-echo "Retrieve your station password with: sudo cat $base/secrets/admin.password"
+echo
+echo "WSJT-X: Settings → Reporting → UDP Server = this computer's address, port $udp"

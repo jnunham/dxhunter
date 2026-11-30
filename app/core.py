@@ -31,7 +31,7 @@ PROFILES = [
     "Band-specific DXCC needed",
     "All spots",
 ]
-SOURCES = ["RBN", "WA9PIE-2", "WSJT-X"]
+SOURCES = ["RBN", "Cluster", "WSJT-X"]
 DEFAULT = dict(
     profile="ATNO",
     bands=list(BANDS)[3:-1],

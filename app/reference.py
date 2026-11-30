@@ -44,8 +44,10 @@ class Nodes(HTMLParser):
             call, _, grid, primary_prefix, cont, _, zone = self.cells[:7]
             if GRID.fullmatch(grid) and zone.isdigit():
                 self.result[call.upper().rstrip("#")] = dict(
-                    grid=grid.upper(), continent=cont,
-                    country=self.countries.get(primary_prefix.upper(), ""), zone=zone
+                    grid=grid.upper(),
+                    continent=cont,
+                    country=self.countries.get(primary_prefix.upper(), ""),
+                    zone=zone,
                 )
 
 

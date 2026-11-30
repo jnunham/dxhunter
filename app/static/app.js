@@ -11,14 +11,6 @@ const split = (value) =>
     .toUpperCase()
     .split(/[,\s]+/)
     .filter(Boolean);
-const regions = {
-  "US-MI": "Michigan",
-  "US-OH": "Ohio",
-  "US-IN": "Indiana",
-  "US-IL": "Illinois",
-  "US-WI": "Wisconsin",
-  "CA-ON": "Ontario",
-};
 let config,
   tab = "dashboard",
   audio = null,
@@ -36,6 +28,10 @@ async function api(path, method = "GET", body) {
     headers: { "Content-Type": "application/json", "X-DX-Hunter": "1" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (response.status === 409) {
+    location.href = "/setup";
+    throw Error("Setup required");
+  }
   if (!response.ok) {
     let detail;
     try {
@@ -173,13 +169,24 @@ function setup() {
     "Unknown",
   ]);
   chips("chips", "sources", config.sources);
+  const regions = { ...config.regions };
+  for (const r of Object.values(config.station.receivers))
+    if (r.region && !regions[r.region]) regions[r.region] = r.region;
   chips("geochips", "regions", Object.keys(regions), regions);
   chips("geochips", "continents", ["NA", "SA", "EU", "AF", "AS", "OC", "AN"]);
   chips("feedchips", "feeds", config.sources);
   refreshPresets();
   setFilters(config.filters);
-  for (const k of ["call", "cluster_login", "url", "wsjt_ip", "grid"])
-    s.elements[k].value = config.station[k];
+  for (const k of [
+    "call",
+    "cluster_login",
+    "cluster_host",
+    "cluster_port",
+    "url",
+    "wsjt_ip",
+    "grid",
+  ])
+    s.elements[k].value = config.station[k] ?? "";
   for (const k of ["extra", "excluded"])
     s.elements[k].value = (config.station[k] || []).join(", ");
   s.elements.key.placeholder = config.has_key
@@ -369,9 +376,18 @@ on("addoverride", "click", () =>
 on("stationform", "submit", async () => {
   const f = $("stationform"),
     v = {};
-  for (const k of ["call", "cluster_login", "url", "wsjt_ip", "grid"])
+  for (const k of [
+    "call",
+    "cluster_login",
+    "cluster_host",
+    "url",
+    "wsjt_ip",
+    "grid",
+  ])
     v[k] = f.elements[k].value.trim();
   v.call = v.call.toUpperCase();
+  v.cluster_login = v.cluster_login.toUpperCase();
+  v.cluster_port = Number(f.elements.cluster_port.value) || 8000;
   for (const k of ["extra", "excluded"])
     v[k] = split(f.elements[k].value).map(Number);
   v.feeds = checked(f, "feeds");

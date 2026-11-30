@@ -1,38 +1,42 @@
 # DX Hunter
 
-A single-operator, receive-only DXCC hunting console for W8JLN. FastAPI serves a local JavaScript dashboard and runs three input adapters. SQLite holds settings, profiles, receiver references, recent spots and the last complete Wavelog snapshot. The browser polls every five seconds. The dashboard starts with real empty states until data arrives.
+A self-hosted, receive-only DXCC hunting console for amateur radio operators. It watches the Reverse Beacon Network, a traditional DX cluster of your choice and your own WSJT-X, compares every spot against your actual [Wavelog](https://www.wavelog.org/) logbook, and shows only the DXCC opportunities you still need — filtered by who is actually hearing the DX near you.
 
-## Install on the BeeLink
+It runs as a single Docker container. There are no configuration files to edit: the first time you open it in a browser, a setup wizard asks for your callsign, grid square, Wavelog address and API key, spot sources, WSJT-X computer and the receivers near you that should count.
 
-Use the supplied **dxhunter.bundle**. It contains the complete Git repository and runs without a Git hosting account. The server needs Git, Python 3, OpenSSL, iproute2, util-linux, Docker Engine and Docker Compose with `up --wait` support. The first build needs outbound access to Docker Hub and PyPI. The installer uses your existing Docker installation. For a server without Docker, see the [official Ubuntu installation instructions](https://docs.docker.com/engine/install/ubuntu/).
+## Quick start
 
-From PowerShell in the folder containing the bundle, copy and paste:
-
-```powershell
-$sshUser = Read-Host 'Ubuntu SSH username'
-scp ./dxhunter.bundle "${sshUser}@192.168.0.254:dxhunter.bundle"
-ssh -t "${sshUser}@192.168.0.254" 'git clone -b main ~/dxhunter.bundle ~/dxhunter-source && sudo bash ~/dxhunter-source/install.sh'
-```
-
-If the bundle is already in your Ubuntu home directory:
+You need a Linux machine (or anything that runs Docker) on the same network as your radio PC. On Ubuntu/Debian, copy and paste:
 
 ```bash
-git clone -b main ~/dxhunter.bundle ~/dxhunter-source
-sudo bash ~/dxhunter-source/install.sh
-sudo cat /opt/homelab/dxhunter/secrets/admin.password
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/jnunham/dxhunter.git ~/dxhunter
+cd ~/dxhunter && bash install.sh
 ```
 
-Open **https://192.168.0.254:8096**. Compare the self-signed certificate's SHA-256 fingerprint with the installer output on your trusted LAN, then sign in as **admin** using the generated password. The server stores a separate TLS key, API encryption key and admin password in a root-controlled directory mounted read-only for the app. Browser requests use HTTPS. The supplied Wavelog URL uses HTTP on your LAN, including for the API key. A local HTTPS Wavelog URL with a trusted certificate can be entered in Station settings.
+`install.sh` will offer to install Docker (using Docker's official script) if it is missing, check that the web port (8096/tcp) and WSJT-X port (2237/udp) are free — asking for different ones if not — then build and start the container and print the address to open, for example `https://<server-ip>:8096`.
 
-Installation creates its own Compose project, `dxhunter`, and files under `/opt/homelab/dxhunter`. It checks TCP 8096 and UDP 2237 before a new installation. Compose also enforces port availability at startup. It uses its own bridge network and an unprivileged container. DXClusterAPI on 8095, Wavelog on 8086, Frigate and Uptime Kuma require no changes.
+Already have Docker and prefer to do it by hand? `docker compose up -d --build` in this folder is all `install.sh` does after its checks.
 
-## First session
+Your browser will warn about the certificate the first time: DX Hunter makes its own self-signed HTTPS certificate so your password and Wavelog key are encrypted on the network. `install.sh` prints its fingerprint so you can confirm it before accepting.
 
-1. Open **Station settings**. Enter your operating grid and a Wavelog **read-only** key for the logbook owner. Keep the supplied Wavelog URL unless the service uses another base path. Save.
-2. Check **Last complete sync**, the QSO count, and every station name and ID displayed on the dashboard. Wavelog can restrict discovery to the active logbook. If an authorized location is missing, enter its numeric ID under **Additional Wavelog station IDs**. Include locations belonging to the award account you intend to hunt. The app unions all returned and additional locations, including inactive profiles. Use **Excluded station IDs** for locations belonging to another operator or DXCC award account.
-3. To receive your local decodes, enter the IPv4 address of the WSJT-X computer. In WSJT-X **Settings → Reporting**, send UDP messages to **192.168.0.254**, port **2237**. If the primary destination already serves another application, use WSJT-X's secondary UDP server where your version supports it, or an existing packet relay that forwards both Status and Decode. Configure DX Hunter with the actual packet sender's IP. Status must identify W8JLN. The receiver sends no control commands.
-4. The cluster login defaults to **W8JLN-9**. Choose a distinct SSID in Station settings if another client already uses it. **Feeds** controls connections. **Filters → Sources** controls the table.
-5. Select a hunting profile. The starting selection is ATNO, FT8/FT4, 40/30/20/17/15/12/10/6 metres, ten minutes, with no geography restriction. **Apply filters** takes effect immediately. **Save named profile** stores a reusable selection. Loading a saved profile lets you review and apply it. Use **Enable audio** once in an open dashboard tab.
+## The setup wizard
+
+Open the address in a browser. The wizard walks through:
+
+1. **Login** – choose a username and password for the console. (Until this is done, the first person to open the page sets it — so finish setup right after installing.)
+2. **Station** – your callsign, grid square (a *Use my location* button fills it in when the browser allows), and the login to use on the cluster/RBN. Use an SSID such as `-9` if another program already logs in with your plain callsign.
+3. **Wavelog** – your Wavelog address and a **read-only** API key (Wavelog → account menu → *API Keys*). **Test connection** lists every station location the key can see; untick any that belong to another operator or award account. You can skip this and connect later, but award filtering waits until a sync succeeds.
+4. **Spot sources** – Reverse Beacon Network, a traditional DX cluster (WA9PIE-2 is offered as a preset; enter any host and port), and your WSJT-X. Enter the IPv4 address of the computer running WSJT-X; if WSJT-X is already sending, its address appears as a one-click button.
+5. **Receivers near you** – the nearest active RBN skimmers to your grid, with distances. Count receivers *anywhere*, *within a distance of you*, or *only the skimmers you tick*.
+6. **Hunting** – ATNO, all-time unconfirmed, digital DXCC, band-specific DXCC or all spots, plus bands and modes (default 40–6 m, FT8/FT4).
+7. **Review** – then the dashboard opens and your browser asks for the login you created.
+
+You can run the wizard again any time from **Station settings → Run setup wizard**; it starts with your current settings filled in. Everything else (filters, saved profiles, verified receiver directory, callsign overrides) is in the web interface.
+
+### Pointing WSJT-X at DX Hunter
+
+In WSJT-X **Settings → Reporting**, set **UDP Server** to the address of the machine running DX Hunter and **UDP Server port number** to 2237 (or the port you chose at install). If that UDP destination is already used by another program (GridTracker, JTAlert, a logger), use WSJT-X's secondary UDP server if your version has one, or a relay that forwards both Status and Decode messages. DX Hunter only listens; it never sends control commands to WSJT-X. Packets are accepted only from the address you configured and only when WSJT-X reports your callsign.
 
 ## What the counts mean
 
@@ -52,7 +56,7 @@ Paper QSL or LoTW received flags Y or V count as confirmation. An eQSL alone doe
 
 - RBN rows use reported skimmer grids from the RBN node directory. DX Hunter refreshes the directory hourly, accepts nodes listed in the past 24 hours, and expires the directory after 24 hours without a refresh. The publisher exposes the directory as an HTML table. A format change appears in reference diagnostics.
 - Traditional cluster comments and trailing grids can refer to the DX station. Add a **verified receiver directory** entry for the exact spotter when its operating position is known. Manual receiver grids take precedence over the RBN directory. Local UDP decodes use the Status message's **DE grid**, with the configured home grid as fallback.
-- Region and radius use the Maidenhead cell centre. Michigan, Ohio, Indiana, Illinois, Wisconsin and Ontario use Natural Earth admin-1 polygons. A coarse grid straddling a border can place the centre on the other side. Enter a finer verified grid or a verified region in the receiver directory. Manual region codes use ISO subdivisions, e.g. US-MI and CA-ON. Global country/continent/CQ filters use published RBN station metadata or operator-verified receiver metadata. The six local polygons also supply country and continent. Unknown attributes fail the corresponding active filter.
+- Region and radius use the Maidenhead cell centre. Built-in region polygons (Natural Earth admin-1) currently cover Michigan, Ohio, Indiana, Illinois, Wisconsin and Ontario; elsewhere use the radius, country, continent or CQ-zone filters, or give receivers a region code in the receiver directory, which then appears as a filter choice. A coarse grid straddling a border can place the centre on the other side. Enter a finer verified grid or a verified region in the receiver directory. Manual region codes use ISO subdivisions, e.g. US-MI and CA-ON. Global country/continent/CQ filters use published RBN station metadata or operator-verified receiver metadata. Built-in polygons also supply country and continent. Unknown attributes fail the corresponding active filter.
 - **RX distance** is home grid to receiving station in kilometres. Unknown location remains visible with unrestricted geography. Allowlisted receivers must still pass geography. Blocklists take precedence.
 - The pipeline evaluates each raw report against age, radio, receiver and award filters, then groups eligible rows by callsign/band/mode. A fresh, eligible local WSJT-X decode wins over a remote report. The next tie-breaker is recency.
 - **Diagnostics** lists reasons and lets you search a retained spot by ID, DX callsign or spotter. Decisions are recalculated under the current filters. A report may have multiple reasons. Unknown-location counts include eligible rows. Decoder-level rejections have separate counters and recent examples.
@@ -60,17 +64,16 @@ Paper QSL or LoTW received flags Y or V count as confirmation. An eQSL alone doe
 
 ## Integrations and verification
 
-| System | Contract used | Verification on November 30, 2026 |
+| System | Contract used | Verification notes |
 |---|---|---|
-| Wavelog | GET station_info with a path key. POST get_contacts_adif with key, station_id, fetchfromid and limit. One station per cursor. | Checked documentation and controller implementation. The configured LAN service returned HTTP 401 without a key. Authenticated station coverage, real export contents and W8JLN totals require the operator's key. |
+| Wavelog | GET station_info with a path key. POST get_contacts_adif with key, station_id, fetchfromid and limit. One station per cursor. | Checked documentation and controller implementation. The setup wizard's **Test connection** calls station_info with your key and lists the locations it can see. |
 | RBN digital | TCP telnet.reversebeacon.net:7001, callsign login, DX cluster lines. | Observed the prompt and live FT8 reports. Verified the skimmer suffix, frequency, SNR and UTC time against live traffic. |
-| WA9PIE-2 | TCP hrd.wa9pie.net:8000, callsign login, DXSpider spot lines. | Observed a successful login and a live DX line with two trailing bell bytes. The parser accepts the bells and preserves unknown mode when a comment has no explicit mode. |
-| WSJT-X | Big-endian Qt stream, schemas 2/3, Status type 1 and Decode type 2, matched by sender endpoint and instance ID. | Tested binary fixtures including dial plus audio offset, replay rejection, wrong sender and Status ordering. A live packet from your radio PC was unavailable. |
+| DX cluster (your choice) | TCP host:port set in the wizard, callsign login, standard `DX de` spot lines. WA9PIE-2 (hrd.wa9pie.net:8000) is offered as a preset. | Verified live against WA9PIE-2 (DXSpider), including trailing bell bytes. Other DXSpider/AR-Cluster/CC Cluster nodes use the same line format but have not each been tested. |
+| WSJT-X | Big-endian Qt stream, schemas 2/3, Status type 1 and Decode type 2, matched by sender endpoint and instance ID. | Tested with binary fixtures including dial plus audio offset, replay rejection, wrong sender and Status ordering. |
 | LoTW | ARRL callsign/date/time CSV, refreshed weekly and cached. | Retrieved and parsed the live directory. The filter means the callsign appears in the upload list. It makes no prediction about a future confirmation. |
 | PSK Reporter | Evaluated the documented callsign query and retrieval limits. | The publisher recommends at least five minutes between requests. Callsign-scoped retrieval cannot supply a continuous regional hunt. This release sends zero PSK Reporter requests. |
-| Existing DXClusterAPI | Separate service at port 8095. | No dependency or guessed endpoint. The application receives its required feeds directly. |
 
-RBN describes its relay as intended primarily for downstream clusters. Disable the RBN connection in Station settings if your operating arrangement uses WA9PIE-2 and local UDP only. Traditional spots are accorded the mode explicitly reported in the comment. DX Hunter does not infer FT8 from dial frequency alone.
+RBN describes its relay as intended primarily for downstream clusters. You can turn the RBN connection off in the wizard or Station settings and rely on a traditional cluster plus your own WSJT-X. Traditional spots are accorded the mode explicitly reported in the comment. DX Hunter does not infer FT8 from dial frequency alone.
 
 The sync builds a complete snapshot off the web event loop and swaps it into SQLite in one transaction. It repeats hourly to pick up old confirmations, edits and deletions. Each station starts at cursor zero. Only a verified successful zero-count page terminates that station. An advancing cursor, complete ADIF records and matching record counts are required. A failure preserves the last complete snapshot and displays its timestamp. A new station scope starts with unavailable totals. Failures retry after 15 minutes. **Sync logbook** requests an immediate refresh. Audio requires a current sync, an award hunting profile, and a newly visible entity (entity/band in band hunting).
 
@@ -78,75 +81,53 @@ The sync builds a complete snapshot off the web event loop and swaps it into SQL
 
 - [Wavelog API documentation](https://docs.wavelog.org/developer/api/) and [controller source](https://github.com/wavelog/wavelog/blob/master/application/controllers/Api.php)
 - [RBN telnet service](https://beta.reversebeacon.net/pages/Telnet%2Bservers%2B30) and [node directory](https://beta.reversebeacon.net/nodes/)
-- [WA9PIE-2 operator information](https://www.wa9pie.net/home/dxing-resources/wa9pie-2-dx-cluster)
+- [WA9PIE-2 cluster information](https://www.wa9pie.net/home/dxing-resources/wa9pie-2-dx-cluster)
 - [WSJT-X reporting settings](https://wsjt.sourceforge.io/wsjtx-main_en.html) and [NetworkMessage.hpp](https://sourceforge.net/p/wsjt/wsjtx/ci/master/tree/Network/NetworkMessage.hpp)
 - [PSK Reporter developer guidance](https://pskreporter.info/pskdev.html) and [ARRL LoTW activity export](https://lotw.arrl.org/lotw-help/developer-query-lotw-users/)
 - [Big CTY, November 26, 2026 edition](https://www.country-files.com/big-cty/), [DXCC JSON source revision](https://github.com/k0swe/dxcc-json/tree/d9b36ad02e212ae2d2207422ffc5a373bfb67a26), [Natural Earth admin-1, public domain](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/) and [ADIF 3.1.8](https://adif.org/318/ADIF_318.htm). Redistribution notices for Big CTY and DXCC JSON are in the app directory.
 
 ## Operations
 
-```bash
-cd /opt/homelab/dxhunter/src
-sudo docker compose ps
-sudo docker compose logs --tail=100 hunter
-curl -ksS https://127.0.0.1:8096/healthz
-sudo bash backup.sh
-```
+All commands run from the DX Hunter folder (`cd ~/dxhunter`). They use `sudo` automatically if your user is not in the `docker` group.
 
-Health checks exercise HTTP, SQLite and worker liveness. The dashboard shows upstream availability separately. Feed connections retry with capped exponential backoff and jitter. Operational events are JSON on stdout. Docker log rotation and retained spot limits bound disk use. A single worker owns input sockets; run one replica.
+| Task | Command |
+|---|---|
+| Status / health | `docker compose ps` |
+| Logs | `docker compose logs --tail=100 hunter` |
+| Back up | `bash backup.sh` → `backups/dxhunter-<time>.tar.gz` |
+| Restore | `bash restore.sh backups/dxhunter-<time>.tar.gz` |
+| Upgrade | `bash upgrade.sh` |
+| Forgot password | `docker compose exec hunter python -m app.reset --password && docker compose restart hunter`, then open the page to run setup again |
+| Stop / start | `docker compose stop` / `docker compose up -d` |
 
-**Backup.** The command above creates a root-readable archive in `/opt/homelab/dxhunter/backups`. It includes a consistent online SQLite backup, the Git source bundle, TLS secrets and the encryption key required to read the stored API credential. Store the archive privately, preferably on separate encrypted storage. Backup includes all reports committed at backup time.
+**Where data lives.** Settings, filters, saved profiles, the last complete Wavelog snapshot, recent spots and the generated secrets (TLS certificate, the key that encrypts your stored Wavelog API key, your hashed password) are kept in the Docker volume `dxhunter_dxhunter-data`. Nothing is written into the source folder except backups and an optional `.env`.
 
-**Upgrade.** Copy the next release bundle to your Ubuntu home as `dxhunter-next.bundle`, then run:
+**Backup** takes a consistent online copy of the database plus the secrets folder. The archive contains the encryption key for your Wavelog API key — store it privately. **Restore** makes a safety backup of the current data first, then replaces it. On a new machine: clone the repository, `bash install.sh`, copy your archive over, and `bash restore.sh <archive>`.
 
-```bash
-sudo bash /opt/homelab/dxhunter/src/upgrade.sh "$HOME/dxhunter-next.bundle"
-```
+**Upgrade** does `git pull`, takes a backup, rebuilds and restarts. If the new version fails its health check it rolls back to the previous commit and restarts that. Settings saved by earlier single-station releases (including the old fixed WA9PIE-2 source) are migrated automatically.
 
-The script verifies the bundle, requires a clean source tree and descendant commit, backs up, then rebuilds only this Compose project. If startup fails it attempts to restart the previous source. Preserve the pre-upgrade backup for database recovery.
+**Optional settings.** You never need these, but a `.env` file next to `compose.yaml` can hold `DXH_WEB_PORT`, `DXH_WSJTX_PORT` (written by `install.sh` if you picked other ports), `DXH_TLS=off` when a reverse proxy already provides HTTPS, and `DXH_TLS_NAMES` (extra names/IPs for the generated certificate). Run `docker compose up -d` after changing it.
 
-**Restore on a replacement host.** Copy a trusted backup archive to `~/dxhunter-backup.tar.gz`. Use a host with Docker and a free installation directory. The commands stop if the destination already exists.
-
-```bash
-sudo bash -s -- "$HOME/dxhunter-backup.tar.gz" <<'RESTORE'
-set -euo pipefail
-umask 077
-base=/opt/homelab/dxhunter
-test ! -e "$base"
-tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-tar -C "$tmp" -xzf "$1"
-python3 -c 'import sqlite3,sys; assert sqlite3.connect(sys.argv[1]).execute("pragma integrity_check").fetchone()==("ok",)' "$tmp/hunter.sqlite"
-install -d -m 0755 "$base"
-touch "$base/.dxhunter-install"
-(umask 022; git clone "$tmp/source.bundle" "$base/src")
-install -d -m 0700 -o 10001 -g 10001 "$base/data"
-install -m 0600 -o 10001 -g 10001 "$tmp/hunter.sqlite" "$base/data/hunter.sqlite"
-cp -a "$tmp/secrets" "$base/secrets"
-bash "$base/src/install.sh"
-RESTORE
-```
-
-A restore on the original machine requires moving its existing DX Hunter installation aside after stopping that project's container. Keep both the previous directory and backup until restored data has been verified. If the replacement host uses a different address, update the WSJT-X destination and station URL through the UI as needed.
+Health checks exercise HTTP, SQLite and worker liveness. Feed connections retry with capped exponential backoff and jitter. Operational events are JSON on stdout. Docker log rotation and retained spot limits bound disk use. A single worker owns the input sockets; run one replica.
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| No award totals | Check the Wavelog read key, base URL and displayed sync state. HTTP 401 means the account or key cannot read the requested resource. HTTP 429 means Wavelog's rate limit was reached. A missing DXCC or ADIF count mismatch stops publication. |
-| Fewer QSOs than expected | Compare every displayed station ID with the Wavelog locations that should count. Include additional authorized IDs in Station settings. |
-| Local decodes missing | Check the UDP destination, sender IP, DE callsign and UDP 2237. Inspect parser diagnostics. Fresh Status and Decode messages must reach the same listener. Unsupported/free-text/replayed/low-confidence decodes are skipped. |
-| Region filter removes a station | Search for its exact spotter in Diagnostics. Add its verified receiving grid and relevant metadata. DX grids in comments provide no receiver location evidence. |
-| Traditional cluster looks quiet | Try **All spots** and enable **Unknown** mode. Traditional comments frequently omit digital mode or SNR. A minimum SNR excludes missing measurements. |
-| LoTW filter hides everything | Inspect reference status. The first load requires outbound HTTPS to ARRL. Cached data survives outages. |
-| Browser cannot connect | Use HTTPS on 8096, inspect Compose health, and check LAN firewall rules. For installation collisions, identify the existing port owner before changing anything. |
-| Alerts silent | Enable audio in the current browser tab. Existing opportunities are silent when audio first starts. Check sync status and browser audio permissions. |
-| Lost admin password | Run `sudo cat /opt/homelab/dxhunter/secrets/admin.password` on the BeeLink. |
-| Expiring LAN certificate | Stop only the DX Hunter Compose project, move its tls.crt and tls.key to a private backup, then rerun `sudo bash /opt/homelab/dxhunter/src/install.sh`. Verify the new fingerprint. |
+| Browser cannot connect | Use `https://` and the port printed by `install.sh`. Check `docker compose ps` shows *healthy*, and that a firewall (e.g. `ufw`) allows the port. |
+| Setup page asks for a login you don't know | Someone (maybe you, earlier) already created one. Reset it: `docker compose exec hunter python -m app.reset --password && docker compose restart hunter`. |
+| Wavelog test fails | HTTP 401/403 means the key is wrong or lacks read access. "Cannot reach" means the address or port is wrong, or the Wavelog host blocks the Docker network. Enter the address you use in your browser, without `/index.php` — the wizard tries both forms. |
+| No award totals | Check the sync state on the dashboard. HTTP 429 is Wavelog's rate limit. A QSO missing a numeric DXCC or an ADIF count mismatch stops publication so a partial log is never treated as complete. |
+| Fewer QSOs than expected | Compare the station IDs shown on the dashboard with your Wavelog locations. Add authorized IDs under *Additional Wavelog station IDs*. |
+| WSJT-X decodes missing | Diagnostics → *Source parser diagnostics* shows rejected packets and the sender address DX Hunter saw. Make sure that address matches the one configured (Docker may show the host's gateway address on some setups — use exactly what Diagnostics shows), and that WSJT-X's callsign matches yours. |
+| Cluster shows "Awaiting setup" | Enter a callsign and cluster host in Station settings or the wizard. |
+| Region filter removes a station | Search its spotter in Diagnostics and add its verified grid in the receiver directory. DX grids in cluster comments are not receiver locations. |
+| Traditional cluster looks quiet | Try **All spots** and enable the **Unknown** mode: cluster comments often omit mode and SNR. A minimum SNR excludes spots without one. |
+| LoTW filter hides everything | Check *Reference data* in Diagnostics. The first load needs outbound HTTPS to ARRL; cached data survives outages. |
+| Alerts silent | Press *Enable audio* in the open tab. Alerts need a current Wavelog sync and an award hunting profile. |
+| "encryption.key is missing" in logs | Restore the secrets from a backup, or run `docker compose exec hunter python -m app.reset --wavelog-key`, restart, and re-enter the key in the wizard. |
 
 ## Developer tests
-
-From the repository on Python 3.12:
 
 ```bash
 python3 -m venv .venv
@@ -155,5 +136,4 @@ python3 -m venv .venv
 docker compose config --quiet
 ```
 
-The tests use synthetic logbooks, binary datagrams and temporary SQLite databases. They need no credentials or external services. The release was exercised with a real browser at desktop and 390 px width, including profile saving, receiver editing and spot inspection. Compose configuration was validated with Docker Compose. Container build/start, Ubuntu install/backup/restore and sustained N95 performance require host validation. No deployment was performed on the BeeLink.
-
+The tests use synthetic logbooks, binary WSJT-X datagrams, a local fake cluster and temporary SQLite databases. They need no credentials or external services.
