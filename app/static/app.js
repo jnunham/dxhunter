@@ -1,0 +1,451 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, text) => {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  return n;
+};
+const clear = (id, nodes) => $(id).replaceChildren(...nodes);
+const split = (value) =>
+  value
+    .toUpperCase()
+    .split(/[,\s]+/)
+    .filter(Boolean);
+const regions = {
+  "US-MI": "Michigan",
+  "US-OH": "Ohio",
+  "US-IN": "Indiana",
+  "US-IL": "Illinois",
+  "US-WI": "Wisconsin",
+  "CA-ON": "Ontario",
+};
+let config,
+  tab = "dashboard",
+  audio = null,
+  previous = null,
+  offset = 0,
+  auditTotal = 0,
+  busy = false;
+function notice(message) {
+  $("notice").textContent = message;
+  $("notice").hidden = !message;
+}
+async function api(path, method = "GET", body) {
+  const response = await fetch("/api/" + path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-DX-Hunter": "1" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let detail;
+    try {
+      detail = (await response.json()).detail;
+    } catch {}
+    throw Error(detail || "Station request failed (" + response.status + ")");
+  }
+  return response.json();
+}
+function on(id, event, fn) {
+  $(id).addEventListener(event, async (e) => {
+    e.preventDefault();
+    try {
+      await fn(e);
+    } catch (err) {
+      notice(err.message);
+    }
+  });
+}
+function options(select, values) {
+  select.replaceChildren(...values.map((v) => new Option(v, v)));
+}
+function chips(root, name, values, labels = {}) {
+  const field = el("fieldset"),
+    group = el("div");
+  group.className = "choices";
+  field.append(el("legend", name[0].toUpperCase() + name.slice(1)), group);
+  values.forEach((v) => {
+    const label = el("label"),
+      input = el("input");
+    input.type = "checkbox";
+    input.name = name;
+    input.value = v;
+    label.append(input, document.createTextNode(labels[v] || v));
+    group.append(label);
+  });
+  $(root).append(field);
+}
+function mark(form, name, values) {
+  form
+    .querySelectorAll('input[name="' + name + '"]')
+    .forEach((i) => (i.checked = values.includes(i.value)));
+}
+function checked(form, name) {
+  return Array.from(
+    form.querySelectorAll('input[name="' + name + '"]:checked'),
+    (i) => i.value,
+  );
+}
+function setFilters(v) {
+  const f = $("filterform");
+  for (const k of ["bands", "modes", "sources", "regions", "continents"])
+    mark(f, k, v[k]);
+  for (const k of ["profile", "age", "snr", "radius"])
+    f.elements[k].value = v[k] ?? "";
+  for (const k of ["countries", "zones", "allow", "block"])
+    f.elements[k].value = v[k].join(", ");
+  f.elements.lotw.checked = v.lotw;
+}
+function filters() {
+  const f = $("filterform"),
+    v = { profile: f.elements.profile.value, lotw: f.elements.lotw.checked };
+  for (const k of ["bands", "modes", "sources", "regions", "continents"])
+    v[k] = checked(f, k);
+  for (const k of ["age", "snr", "radius"])
+    v[k] = f.elements[k].value === "" ? null : Number(f.elements[k].value);
+  for (const k of ["countries", "zones", "allow", "block"])
+    v[k] = split(f.elements[k].value);
+  return v;
+}
+function editRow(id, values) {
+  const row = el("div");
+  row.className = "editrow";
+  for (const [k, v] of Object.entries(values)) {
+    const label = el("label", k),
+      input = k === "entity" ? el("select") : el("input");
+    if (k === "entity")
+      for (const [n, name] of Object.entries(config.entities).sort((a, b) =>
+        a[1].localeCompare(b[1]),
+      ))
+        input.add(new Option(name, n));
+    input.dataset.key = k;
+    input.value = v;
+    input.required = ["callsign", "grid", "entity"].includes(k);
+    label.append(input);
+    row.append(label);
+  }
+  const del = el("button", "Remove");
+  del.type = "button";
+  del.onclick = () => row.remove();
+  row.append(del);
+  $(id).append(row);
+}
+function receiver(call = "", r = {}) {
+  editRow("receivers", {
+    callsign: call,
+    grid: r.grid || "",
+    region: r.region || "",
+    country: r.country || "",
+    continent: r.continent || "",
+    zone: r.zone || "",
+  });
+}
+function readRows(id) {
+  return Array.from($(id).children, (row) =>
+    Object.fromEntries(
+      Array.from(row.querySelectorAll("[data-key]"), (i) => [
+        i.dataset.key,
+        i.value.trim().toUpperCase(),
+      ]),
+    ),
+  );
+}
+function refreshPresets() {
+  options($("presets"), [
+    "Choose a saved profile",
+    ...Object.keys(config.profiles),
+  ]);
+}
+function setup() {
+  const f = $("filterform"),
+    s = $("stationform");
+  options(f.elements.profile, config.hunts);
+  chips("chips", "bands", config.bands);
+  chips("chips", "modes", [
+    "FT8",
+    "FT4",
+    "CW",
+    "SSB",
+    "RTTY",
+    "JT65",
+    "Q65",
+    "MSK144",
+    "PSK31",
+    "Unknown",
+  ]);
+  chips("chips", "sources", config.sources);
+  chips("geochips", "regions", Object.keys(regions), regions);
+  chips("geochips", "continents", ["NA", "SA", "EU", "AF", "AS", "OC", "AN"]);
+  chips("feedchips", "feeds", config.sources);
+  refreshPresets();
+  setFilters(config.filters);
+  for (const k of ["call", "cluster_login", "url", "wsjt_ip", "grid"])
+    s.elements[k].value = config.station[k];
+  for (const k of ["extra", "excluded"])
+    s.elements[k].value = (config.station[k] || []).join(", ");
+  s.elements.key.placeholder = config.has_key
+    ? "Stored · leave blank to keep"
+    : "Enter read-only key";
+  mark(s, "feeds", config.station.feeds);
+  for (const [call, v] of Object.entries(config.station.receivers))
+    receiver(call, v);
+  for (const [call, v] of Object.entries(config.station.overrides))
+    editRow("overrides", { callsign: call, entity: v });
+}
+function card(name, value) {
+  const d = el("div");
+  d.append(el("strong", name), el("span", value));
+  return d;
+}
+function tr(values) {
+  const row = el("tr");
+  values.forEach((v) => row.append(el("td", v ?? "—")));
+  return row;
+}
+function when(t) {
+  return t ? new Date(t * 1000).toLocaleString() : "Never";
+}
+function beep() {
+  const osc = audio.createOscillator(),
+    gain = audio.createGain();
+  osc.connect(gain);
+  gain.connect(audio.destination);
+  osc.frequency.value = 740;
+  gain.gain.setValueAtTime(0.08, audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.2);
+  osc.start();
+  osc.stop(audio.currentTime + 0.2);
+}
+function draw(d) {
+  $("call").textContent = d.call;
+  $("hunt").textContent = d.profile;
+  clear(
+    "metrics",
+    ["Confirmed", "Worked", "Unconfirmed", "ATNO"].map((k) => {
+      const n = el("div");
+      n.className = "metric";
+      n.append(el("span", k), el("b", d.stats?.[k.toLowerCase()] ?? "—"));
+      return n;
+    }),
+  );
+  $("progress").value = Math.min(100, d.stats?.confirmed || 0);
+  $("goal").textContent = (d.stats?.confirmed ?? "—") + " / 100";
+  const locations = Object.entries(d.stations || {})
+    .map(([id, n]) => n + " (#" + id + ")")
+    .join(", ");
+  $("syncinfo").textContent =
+    "Wavelog · " +
+    d.sync +
+    " · Last complete sync " +
+    when(d.last_sync) +
+    (locations ? " · " + d.qsos + " QSOs · " + locations : "");
+  $("result").textContent =
+    d.visible +
+    " opportunities" +
+    (d.visible > 250 ? " · newest 250 shown" : "");
+  clear(
+    "spots",
+    d.spots.map((s) =>
+      tr([
+        s.call,
+        s.entity,
+        s.khz.toFixed(2),
+        s.band,
+        s.mode,
+        s.spotter,
+        s.location,
+        s.snr == null ? "—" : s.snr + " dB",
+        s.distance == null ? "—" : s.distance + " km",
+        s.age + "s",
+        s.source,
+      ]),
+    ),
+  );
+  $("empty").hidden = d.spots.length > 0;
+  $("empty").textContent =
+    !d.stats && d.profile !== "All spots"
+      ? "Award hunting is waiting for a complete Wavelog sync."
+      : "No spots match the selected filters.";
+  clear(
+    "sources",
+    Object.entries(d.sources).map(([k, v]) =>
+      card(k, v.state + (v.last ? " · last spot " + when(v.last) : "")),
+    ),
+  );
+  clear(
+    "counts",
+    Object.entries({ ...d.counts, ...d.dropped }).map(([k, v]) =>
+      card(k, String(v)),
+    ),
+  );
+  if (!$("counts").childElementCount)
+    $("counts").append(
+      card("No exclusions recorded", d.retained + " retained spots"),
+    );
+  $("refs").textContent = Object.entries(d.references)
+    .map(([k, v]) => k + " · " + v)
+    .join("  |  ");
+  const current = new Set(
+    d.spots.map((s) =>
+      d.profile === "Band-specific DXCC needed"
+        ? s.dxcc + "/" + s.band
+        : s.dxcc,
+    ),
+  );
+  if (
+    audio &&
+    previous &&
+    d.sync === "Current" &&
+    d.profile !== "All spots" &&
+    [...current].some((k) => !previous.has(k))
+  )
+    beep();
+  previous = current;
+}
+async function dashboard() {
+  draw(await api("dashboard"));
+}
+async function inspect() {
+  const data = await api(
+    "inspect?q=" + encodeURIComponent($("query").value) + "&offset=" + offset,
+  );
+  auditTotal = data.total;
+  clear(
+    "audit",
+    data.rows.map((s) =>
+      tr([s.id, s.call, s.spotter, s.source, s.reasons.join(" · ") || "Shown"]),
+    ),
+  );
+  $("prev").disabled = offset === 0;
+  $("next").disabled = offset + 100 >= auditTotal;
+  $("page").textContent = data.total
+    ? offset + 1 + "–" + (offset + data.rows.length) + " of " + data.total
+    : "No matching reports";
+  $("raw").textContent =
+    data.raw
+      .map(
+        (r) =>
+          when(r.time) + "   " + r.source + "   " + r.reason + "   " + r.sample,
+      )
+      .join("\n") || "No rejected source messages.";
+}
+function show(name) {
+  tab = name;
+  document
+    .querySelectorAll("main>section")
+    .forEach((s) => (s.hidden = s.id !== name));
+  document
+    .querySelectorAll("[data-tab]")
+    .forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  if (name === "inspect") inspect().catch((e) => notice(e.message));
+}
+document
+  .querySelectorAll("[data-tab]")
+  .forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+on("filterform", "submit", async () => {
+  await api("filters", "PUT", filters());
+  previous = null;
+  show("dashboard");
+  await dashboard();
+  notice("Filters applied.");
+});
+on("presets", "change", () => {
+  const p = config.profiles[$("presets").value];
+  if (p) setFilters(p);
+});
+on("savepreset", "click", async () => {
+  const name = $("presetname").value.trim();
+  if (!name) throw Error("Enter a profile name.");
+  const v = filters();
+  await api("profiles", "POST", { name, filters: v });
+  config.profiles[name] = v;
+  refreshPresets();
+  $("presets").value = name;
+  notice("Profile saved.");
+});
+on("addreceiver", "click", () => receiver());
+on("addoverride", "click", () =>
+  editRow("overrides", { callsign: "", entity: 291 }),
+);
+on("stationform", "submit", async () => {
+  const f = $("stationform"),
+    v = {};
+  for (const k of ["call", "cluster_login", "url", "wsjt_ip", "grid"])
+    v[k] = f.elements[k].value.trim();
+  v.call = v.call.toUpperCase();
+  for (const k of ["extra", "excluded"])
+    v[k] = split(f.elements[k].value).map(Number);
+  v.feeds = checked(f, "feeds");
+  v.receivers = Object.fromEntries(
+    readRows("receivers").map(({ callsign, ...r }) => [callsign, r]),
+  );
+  v.overrides = Object.fromEntries(
+    readRows("overrides").map((r) => [r.callsign, Number(r.entity)]),
+  );
+  await api("station", "PUT", { station: v, key: f.elements.key.value.trim() });
+  f.elements.key.value = "";
+  if ((await api("settings")).has_key)
+    f.elements.key.placeholder = "Stored · leave blank to keep";
+  notice("Station settings saved.");
+  await dashboard();
+});
+on("sync", "click", async () => {
+  await api("sync", "POST");
+  notice("Synchronization requested.");
+});
+on("audio", "click", async () => {
+  if (audio) {
+    await audio.close();
+    audio = null;
+  } else {
+    audio = new AudioContext();
+    await audio.resume();
+  }
+  previous = null;
+  $("audio").textContent = audio ? "Mute audio" : "Enable audio";
+  $("audio").setAttribute("aria-pressed", String(!!audio));
+});
+on("searchform", "submit", async () => {
+  offset = 0;
+  await inspect();
+});
+on("prev", "click", async () => {
+  offset = Math.max(0, offset - 100);
+  await inspect();
+});
+on("next", "click", async () => {
+  offset += 100;
+  await inspect();
+});
+async function poll() {
+  if (busy || document.hidden) return;
+  busy = true;
+  try {
+    await dashboard();
+    if (tab === "inspect" && !offset) await inspect();
+    if ($("notice").dataset.network) {
+      notice("");
+      delete $("notice").dataset.network;
+    }
+  } catch (e) {
+    notice("Dashboard disconnected · " + e.message);
+    $("notice").dataset.network = "1";
+    previous = null;
+  } finally {
+    busy = false;
+  }
+}
+(async () => {
+  try {
+    config = await api("settings");
+    setup();
+    await poll();
+    setInterval(poll, 5000);
+  } catch (e) {
+    notice(e.message);
+  }
+})();
+function clock() {
+  $("clock").textContent = new Date().toISOString().slice(11, 19) + " UTC";
+}
+clock();
+setInterval(clock, 1000);

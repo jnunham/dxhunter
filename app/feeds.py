@@ -1,0 +1,202 @@
+"""Receive-only cluster and WSJT-X adapters."""
+
+import asyncio
+import random
+import re
+import struct
+import time
+
+from .core import CALL, GRID
+
+LINE = re.compile(
+    r"^DX de ([A-Z0-9/#-]+):?\s+(\d+(?:\.\d+)?)\s+([A-Z0-9/]+)\s+(.*?)\s*(\d{4})Z(?:\s+.*)?$",
+    re.I,
+)
+MODE = re.compile(r"\b(FT8|FT4|CW|RTTY|SSB|PSK31|JT65|Q65|MSK144)\b", re.I)
+SNR = re.compile(r"([+-]?\d+)\s*dB\b", re.I)
+ENDPOINTS = {
+    "RBN": ("telnet.reversebeacon.net", 7001),
+    "WA9PIE-2": ("hrd.wa9pie.net", 8000),
+}
+
+
+def timestamp(seconds, now):
+    day = now - now % 86400
+    stamp = day + seconds
+    return stamp - 86400 if stamp > now + 60 else stamp
+
+
+def cluster(line, source, now):
+    m = LINE.fullmatch(line.strip(" \r\n\t\a"))
+    if not m or not CALL.fullmatch(m[3].upper()):
+        return None
+    hh, mm = int(m[5][:2]), int(m[5][2:])
+    if hh > 23 or mm > 59:
+        return None
+    mode, snr = MODE.search(m[4]), SNR.search(m[4])
+    return dict(
+        call=m[3].upper(),
+        khz=float(m[2]),
+        mode=mode[1].upper() if mode else "Unknown",
+        snr=int(snr[1]) if snr else None,
+        spotter=m[1].upper().removesuffix("-#").rstrip("#"),
+        source=source,
+        time=timestamp(hh * 3600 + mm * 60, now),
+        grid="",
+    )
+
+
+async def listen_cluster(source, settings, add, state, drop):
+    backoff = 2
+    while True:
+        writer = None
+        try:
+            if source not in settings()["feeds"]:
+                state[source] = "Disabled"
+                await asyncio.sleep(2)
+                continue
+            state[source] = "Connecting"
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(*ENDPOINTS[source]), 15
+            )
+            # Both nodes prompt without a trailing newline.
+            prompt = b""
+            async with asyncio.timeout(30):
+                while not re.search(rb"(?:call|callsign|login)\s*:\s*$", prompt, re.I):
+                    chunk = await reader.read(512)
+                    if not chunk:
+                        raise ConnectionError()
+                    prompt = (prompt + chunk)[-4096:]
+            login = settings()["cluster_login"] or settings()["call"]
+            writer.write((login + "\r\n").encode("ascii"))
+            await writer.drain()
+            state[source] = "Logged in · waiting for spots"
+            while source in settings()["feeds"] and login == (
+                settings()["cluster_login"] or settings()["call"]
+            ):
+                line = await asyncio.wait_for(reader.readline(), 180)
+                if not line:
+                    raise ConnectionError()
+                message = line.decode("ascii", "replace").strip()
+                if message.upper().startswith("DX DE "):
+                    s = cluster(message, source, time.time())
+                    if s:
+                        add(s)
+                        state[source] = "Receiving"
+                        backoff = 2
+                    else:
+                        drop(source, "Unrecognized cluster line", message[:150])
+        except (OSError, TimeoutError, ValueError, asyncio.IncompleteReadError) as exc:
+            state[source] = "Reconnecting · " + type(exc).__name__
+        finally:
+            if writer:
+                writer.close()
+        await asyncio.sleep(backoff + random.random())
+        backoff = min(backoff * 2, 90)
+
+
+class Packet:
+    def __init__(self, data):
+        self.data = data
+        self.pos = 0
+
+    def read(self, fmt):
+        fmt = ">" + fmt
+        result = struct.unpack_from(fmt, self.data, self.pos)
+        self.pos += struct.calcsize(fmt)
+        return result[0] if len(result) == 1 else result
+
+    def string(self):
+        n = self.read("I")
+        if n == 0xFFFFFFFF:
+            return ""
+        if n > len(self.data) - self.pos:
+            raise ValueError("Truncated string")
+        self.pos += n
+        return self.data[self.pos - n : self.pos].decode("utf-8")
+
+
+class Receiver(asyncio.DatagramProtocol):
+    def __init__(self, settings, add, state, drop):
+        self.settings, self.add, self.state, self.drop = settings, add, state, drop
+        self.sessions = {}
+        self.closed = asyncio.Event()
+
+    def connection_lost(self, exc):
+        self.closed.set()
+
+    def datagram_received(self, data, addr):
+        cfg = self.settings()
+        if "WSJT-X" not in cfg["feeds"]:
+            return
+        if addr[0] != cfg["wsjt_ip"]:
+            self.drop("WSJT-X", "Unconfigured sender IP", addr[0])
+            return
+        try:
+            p = Packet(data)
+            magic, schema, kind = p.read("III")
+            if magic != 0xADBCCBDA or schema not in (2, 3):
+                raise ValueError("Unsupported WSJT-X header")
+            key = (addr, p.string())
+            now = time.time()
+            if kind == 1:
+                hz, mode = p.read("Q"), p.string()
+                for _ in range(3):
+                    p.string()
+                p.read("???II")
+                call, grid = p.string().upper(), p.string().upper()
+                if len(self.sessions) >= 64:
+                    self.sessions.clear()
+                self.sessions[key] = (now, hz, call, grid, mode)
+                self.state["WSJT-X"] = "Status received"
+            elif kind == 2:
+                fresh, ms, snr, dt, offset = p.read("?IidI")
+                marker, message = p.string(), p.string()
+                low = p.read("?") if p.pos < len(data) else False
+                replay = p.read("?") if p.pos < len(data) else False
+                if not fresh or low or replay:
+                    raise ValueError("Replay or low confidence")
+                status = self.sessions.get(key)
+                if not status or now - status[0] > 900:
+                    raise ValueError("Awaiting matching Status")
+                _, hz, call, grid, _ = status
+                if call != cfg["call"]:
+                    raise ValueError("Different station callsign")
+                mode = {"~": "FT8", "+": "FT4"}.get(marker)
+                if not mode:
+                    raise ValueError("Unsupported decode mode")
+                words = message.upper().replace("<", "").replace(">", "").split()
+                if len(words) < 2:
+                    raise ValueError("Unrecognized message")
+                dx = words[1]
+                if (
+                    words[0] in {"CQ", "QRZ"}
+                    and not CALL.fullmatch(dx)
+                    and len(words) >= 3
+                ):
+                    dx = words[2]
+                if not CALL.fullmatch(dx) or GRID.fullmatch(dx) or dx == call:
+                    raise ValueError("No decoded DX callsign")
+                if not (words[0] in {"CQ", "QRZ", "DE"} or CALL.fullmatch(words[0])):
+                    raise ValueError("Nonstandard message")
+                if ms >= 86400000 or not hz:
+                    raise ValueError("Invalid decode time or dial")
+                self.add(
+                    dict(
+                        call=dx,
+                        spotter=call,
+                        grid=grid if GRID.fullmatch(grid) else cfg["grid"],
+                        khz=(hz + offset) / 1000,
+                        mode=mode,
+                        source="WSJT-X",
+                        snr=snr,
+                        time=timestamp(ms / 1000, now),
+                    )
+                )
+                self.state["WSJT-X"] = "Receiving"
+        except (ValueError, struct.error, UnicodeError) as exc:
+            self.drop(
+                "WSJT-X",
+                str(exc) if type(exc) is ValueError else "Malformed packet",
+                addr[0],
+            )

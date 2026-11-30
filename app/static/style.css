@@ -1,0 +1,396 @@
+:root {
+  color-scheme: dark;
+  --bg: #0d1516;
+  --panel: #152022;
+  --line: #314144;
+  --muted: #a1b4b4;
+  --ink: #edf5ee;
+  --mint: #8ce2bc;
+  --amber: #edc286;
+  font-family: "Instrument Sans", "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+header,
+nav,
+main,
+footer {
+  padding-inline: clamp(16px, 4vw, 72px);
+}
+header {
+  height: 74px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  gap: 28px;
+}
+.brand {
+  font-size: 22px;
+  font-weight: 760;
+  letter-spacing: -1px;
+  display: flex;
+  gap: 11px;
+  align-items: center;
+}
+.mark {
+  font-size: 33px;
+  color: var(--mint);
+}
+.station,
+time,
+small,
+td:first-child,
+.bar span,
+footer,
+pre {
+  font-family: "IBM Plex Mono", Consolas, monospace;
+}
+.station {
+  font-size: 13px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--mint);
+}
+.station i {
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+time {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+nav {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+  overflow: auto;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  background: #1c2a2c;
+  border: 1px solid #3b4c4d;
+  border-radius: 7px;
+  padding: 9px 14px;
+}
+button:hover,
+button:focus-visible {
+  border-color: var(--mint);
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+nav button {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  white-space: nowrap;
+  padding: 15px 2px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+nav button.active {
+  border-color: var(--mint);
+  color: var(--ink);
+}
+main {
+  max-width: 1700px;
+  margin: auto;
+  padding-block: 32px 48px;
+  min-height: 74vh;
+}
+small {
+  color: var(--mint);
+  font-size: 11px;
+  letter-spacing: 1.9px;
+}
+h1,
+h2,
+h3 {
+  margin: 6px 0 17px;
+  letter-spacing: -0.045em;
+}
+h1 {
+  font-size: clamp(30px, 4vw, 44px);
+}
+h2 {
+  font-size: 30px;
+}
+h3 {
+  font-size: 20px;
+  margin-top: 23px;
+}
+.heading,
+.bar,
+.progress,
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.second {
+  margin-top: 34px;
+}
+#metrics,
+.cards,
+.fields {
+  display: grid;
+  gap: 12px;
+}
+#metrics {
+  grid-template-columns: repeat(4, 1fr);
+}
+.metric,
+.panel,
+.cards > div {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.metric {
+  padding: 19px 22px;
+}
+.metric:first-child {
+  background: linear-gradient(120deg, #213a33, #182927);
+  border-color: #3f6154;
+}
+.metric b {
+  display: block;
+  font-size: 36px;
+  letter-spacing: -2px;
+  margin-top: 6px;
+}
+.metric:first-child b,
+.bar strong {
+  color: var(--mint);
+}
+.metric span,
+p,
+.syncinfo,
+label,
+.cards span,
+footer,
+.progress span {
+  color: var(--muted);
+}
+.progress {
+  margin-top: 16px;
+  padding: 12px 0;
+}
+.progress progress {
+  flex: 1;
+  max-width: 650px;
+  accent-color: var(--mint);
+  height: 8px;
+}
+.progress span {
+  font-family: monospace;
+}
+.syncinfo,
+#refs {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.bar {
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.bar span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.scroll {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  white-space: nowrap;
+}
+th,
+td {
+  text-align: left;
+  padding: 12px;
+  border-bottom: 1px solid #293739;
+}
+th {
+  font-weight: 550;
+  color: var(--muted);
+  font-size: 12px;
+}
+td:first-child {
+  color: var(--mint);
+  font-weight: 650;
+}
+.empty {
+  text-align: center;
+  padding: 32px 16px;
+}
+.cards {
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+}
+.cards > div {
+  padding: 14px 18px;
+}
+.cards span {
+  display: block;
+  font-size: 13px;
+  margin-top: 5px;
+}
+.fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 20px;
+}
+.wide {
+  grid-column: 1/-1;
+}
+label {
+  font-size: 13px;
+  display: grid;
+  gap: 6px;
+}
+input,
+select {
+  background: #0e191a;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 9px;
+  width: 100%;
+  min-width: 0;
+}
+.actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.actions input {
+  width: min(300px, 100%);
+}
+.primary {
+  background: var(--mint);
+  color: #10251d;
+  font-weight: 650;
+}
+.check,
+.choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.check input,
+.choices input {
+  width: auto;
+  accent-color: var(--mint);
+}
+fieldset {
+  border: 0;
+  margin: 8px 0;
+  padding: 0;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.choices label {
+  background: #1b2a2b;
+  padding: 6px 9px;
+  border-radius: 5px;
+  color: var(--ink);
+}
+legend {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.editrow {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.editrow label {
+  flex: 1;
+  min-width: 85px;
+}
+footer {
+  border-top: 1px solid var(--line);
+  padding-block: 20px;
+  font-size: 12px;
+}
+footer span {
+  float: right;
+}
+#notice {
+  padding: 12px;
+  border: 1px solid var(--amber);
+  color: var(--amber);
+  border-radius: 6px;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 700px) {
+  header {
+    height: 60px;
+    gap: 12px;
+  }
+  nav {
+    gap: 10px;
+    font-size: 13px;
+  }
+  #metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .metric {
+    padding: 13px;
+  }
+  .fields {
+    grid-template-columns: 1fr;
+  }
+  .progress {
+    flex-wrap: wrap;
+  }
+  .progress progress {
+    min-width: 40px;
+  }
+  .heading button {
+    font-size: 12px;
+  }
+  .cards {
+    grid-template-columns: 1fr;
+  }
+  body {
+    font-size: 14px;
+  }
+  main {
+    padding-top: 22px;
+  }
+  time {
+    font-size: 10px;
+  }
+}

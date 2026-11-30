@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101918" />
+    <title>DX Hunter · Station console</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script src="/assets/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="mark" aria-hidden="true">◉</span> DX Hunter
+      </div>
+      <div class="station"><i></i><span id="call">W8JLN</span></div>
+      <time id="clock"></time>
+    </header>
+    <nav aria-label="Station console">
+      <button data-tab="dashboard" class="active">Dashboard</button
+      ><button data-tab="filters">Filters</button
+      ><button data-tab="station">Station settings</button
+      ><button data-tab="inspect">Diagnostics</button>
+    </nav>
+    <main>
+      <p id="notice" role="status" hidden></p>
+      <section id="dashboard">
+        <div class="heading">
+          <div>
+            <small>AWARD TRACKING</small>
+            <h1>DXCC overview</h1>
+          </div>
+          <button id="sync">Sync logbook</button>
+        </div>
+        <div id="metrics"></div>
+        <div class="progress">
+          <strong>First 100 confirmed</strong
+          ><progress max="100" value="0" id="progress"></progress
+          ><span id="goal">— / 100</span>
+        </div>
+        <div class="syncinfo" id="syncinfo"></div>
+        <div class="heading second">
+          <div>
+            <small>ON AIR</small>
+            <h2>Live opportunities</h2>
+          </div>
+          <button id="audio" aria-pressed="false">Enable audio</button>
+        </div>
+        <div class="panel">
+          <div class="bar">
+            <strong id="hunt">ATNO</strong><span id="result"></span>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Callsign</th>
+                  <th>DXCC entity</th>
+                  <th>kHz</th>
+                  <th>Band</th>
+                  <th>Mode</th>
+                  <th>Spotter</th>
+                  <th>Receiver location</th>
+                  <th>SNR</th>
+                  <th>RX distance</th>
+                  <th>Age</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody id="spots"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="empty">Waiting for station data…</p>
+        </div>
+        <h3>Source connectivity</h3>
+        <div class="cards" id="sources"></div>
+      </section>
+      <section id="filters" hidden>
+        <small>HUNT CONFIGURATION</small>
+        <h1>Filters</h1>
+        <form id="filterform">
+          <div class="panel fields">
+            <label>Saved profile<select id="presets"></select></label
+            ><label>Hunting profile<select name="profile"></select></label>
+            <div class="wide" id="chips"></div>
+            <label
+              >Maximum age (seconds)<input
+                name="age"
+                type="number"
+                min="15"
+                max="3600"
+                required /></label
+            ><label
+              >Minimum SNR (dB)<input
+                name="snr"
+                type="number"
+                min="-60"
+                max="100"
+                placeholder="Any" /></label
+            ><label
+              >Receiver radius (km)<input
+                name="radius"
+                type="number"
+                min="0.1"
+                step="any"
+                placeholder="Any" /></label
+            ><label class="check"
+              ><input name="lotw" type="checkbox" /> Listed LoTW users
+              only</label
+            >
+            <div id="geochips" class="wide"></div>
+            <label
+              >Receiver countries (ISO codes)<input
+                name="countries"
+                placeholder="US, CA" /></label
+            ><label
+              >Receiver CQ zones<input name="zones" placeholder="4, 5" /></label
+            ><label
+              >Spotter allowlist<input
+                name="allow"
+                placeholder="Comma-separated calls" /></label
+            ><label
+              >Spotter blocklist<input
+                name="block"
+                placeholder="Comma-separated calls"
+            /></label>
+          </div>
+          <div class="actions">
+            <button class="primary">Apply filters</button
+            ><input
+              id="presetname"
+              placeholder="New profile name"
+              maxlength="64"
+              aria-label="Profile name"
+            /><button type="button" id="savepreset">Save named profile</button>
+          </div>
+        </form>
+      </section>
+      <section id="station" hidden>
+        <small>STATION CONTROL</small>
+        <h1>Station settings</h1>
+        <form id="stationform">
+          <div class="panel fields">
+            <label>Station callsign<input name="call" required /></label
+            ><label
+              >Cluster login (callsign with optional SSID)<input
+                name="cluster_login" /></label
+            ><label
+              >Home Maidenhead grid<input
+                name="grid"
+                placeholder="Your operating grid"
+            /></label>
+            <label
+              >Wavelog base URL<input type="url" name="url" required /></label
+            ><label
+              >Wavelog read-only API key<input
+                name="key"
+                type="password"
+                autocomplete="new-password"
+            /></label>
+            <label
+              >Additional Wavelog station IDs<input
+                name="extra"
+                placeholder="Discovered locations included automatically"
+            /></label>
+            <label
+              >Excluded station IDs<input
+                name="excluded"
+                placeholder="Other operators or award accounts" /></label
+            ><label
+              >WSJT-X sender IPv4 address<input
+                name="wsjt_ip"
+                placeholder="Computer running WSJT-X"
+            /></label>
+            <div class="wide" id="feedchips"></div>
+          </div>
+          <h3>Verified receiver directory</h3>
+          <p>
+            Enter a locator verified for the receiving station. Region, country,
+            continent and CQ zone are optional. Use region codes such as US-MI
+            or CA-ON.
+          </p>
+          <div id="receivers"></div>
+          <button type="button" id="addreceiver">Add receiver</button>
+          <h3>DXCC callsign overrides</h3>
+          <p>
+            Assign an exact callsign to a current entity for portable operations
+            and known exceptions.
+          </p>
+          <div id="overrides"></div>
+          <button type="button" id="addoverride">Add callsign</button>
+          <div class="actions">
+            <button class="primary">Save station settings</button>
+          </div>
+        </form>
+      </section>
+      <section id="inspect" hidden>
+        <small>RECEPTION AUDIT</small>
+        <h1>Diagnostics</h1>
+        <h3>Exclusion reasons</h3>
+        <div class="cards" id="counts"></div>
+        <h3>Reference data</h3>
+        <div id="refs"></div>
+        <h3>Inspect a spot</h3>
+        <form class="actions" id="searchform">
+          <input
+            id="query"
+            placeholder="Exact callsign, spotter or spot ID"
+            aria-label="Search recent spots"
+          /><button>Search</button>
+        </form>
+        <div class="panel scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Callsign</th>
+                <th>Spotter</th>
+                <th>Source</th>
+                <th>Decision under current filters</th>
+              </tr>
+            </thead>
+            <tbody id="audit"></tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button id="prev">Previous</button><span id="page"></span
+          ><button id="next">Next</button>
+        </div>
+        <h3>Source parser diagnostics</h3>
+        <pre id="raw"></pre>
+      </section>
+    </main>
+    <footer>DX Hunter <span>Station console</span></footer>
+  </body>
+</html>

@@ -1,0 +1,222 @@
+"""Pure award and receiver filtering, shared by the table and inspection API."""
+
+import json
+import math
+import re
+from collections import Counter
+from functools import lru_cache
+from pathlib import Path
+
+from .geo import region
+
+BANDS = {
+    "160m": (1800, 2000),
+    "80m": (3500, 4000),
+    "60m": (5250, 5450),
+    "40m": (7000, 7300),
+    "30m": (10100, 10150),
+    "20m": (14000, 14350),
+    "17m": (18068, 18168),
+    "15m": (21000, 21450),
+    "12m": (24890, 24990),
+    "10m": (28000, 29700),
+    "6m": (50000, 54000),
+    "2m": (144000, 148000),
+}
+DIGITAL = set(json.loads(Path(__file__).with_name("digital_modes.json").read_text()))
+PROFILES = [
+    "ATNO",
+    "All-time unconfirmed",
+    "Digital DXCC needed",
+    "Band-specific DXCC needed",
+    "All spots",
+]
+SOURCES = ["RBN", "WA9PIE-2", "WSJT-X"]
+DEFAULT = dict(
+    profile="ATNO",
+    bands=list(BANDS)[3:-1],
+    modes=["FT8", "FT4"],
+    sources=SOURCES,
+    age=600,
+    snr=None,
+    lotw=False,
+    regions=[],
+    countries=[],
+    continents=[],
+    zones=[],
+    radius=None,
+    allow=[],
+    block=[],
+)
+GRID = re.compile(r"[A-R]{2}[0-9]{2}(?:[A-X]{2}(?:[0-9]{2})?)?", re.I)
+CALL = re.compile(r"(?=[A-Z0-9/]*[A-Z])(?=[A-Z0-9/]*\d)[A-Z0-9/]{3,18}")
+
+
+def center(grid):
+    if not GRID.fullmatch(grid or ""):
+        return None
+    g = grid.upper()
+    lon = -180 + 20 * (ord(g[0]) - 65) + 2 * int(g[2])
+    lat = -90 + 10 * (ord(g[1]) - 65) + int(g[3])
+    dx, dy = 2, 1
+    if len(g) >= 6:
+        dx, dy = dx / 24, dy / 24
+        lon += dx * (ord(g[4]) - 65)
+        lat += dy * (ord(g[5]) - 65)
+    if len(g) == 8:
+        dx, dy = dx / 10, dy / 10
+        lon += dx * int(g[6])
+        lat += dy * int(g[7])
+    return lat + dy / 2, lon + dx / 2
+
+
+def distance(a, b):
+    lat, lon = map(math.radians, a)
+    y, x = map(math.radians, b)
+    h = (
+        math.sin((y - lat) / 2) ** 2
+        + math.cos(lat) * math.cos(y) * math.sin((x - lon) / 2) ** 2
+    )
+    return round(12742 * math.asin(math.sqrt(min(1, h))), 1)
+
+
+class Catalog:
+    def __init__(self, rows, prefixes=()):
+        self.names = {int(r["entityCode"]): r["name"] for r in rows if not r["deleted"]}
+        self.exact, self.prefix = {}, {}
+        iso = {r["entityCode"]: r.get("countryCode", "") for r in rows}
+        self.country_by_primary_prefix = {}
+        for row in prefixes:
+            code = int(row[2])
+            if code not in self.names:
+                continue
+            if iso[code] and iso[code] != "ZZ":
+                self.country_by_primary_prefix[row[0].lstrip("*").upper()] = iso[code]
+            for token in row[9].rstrip(";").split():
+                key = re.split(r"[({<~\[]", token, 1)[0].upper()
+                table = self.exact if key.startswith("=") else self.prefix
+                table[key.lstrip("=")] = code
+
+    @lru_cache(maxsize=16384)
+    def resolve(self, call):
+        if call in self.exact:
+            return self.exact[call]
+        if "/" in call:
+            return None
+        return next(
+            (
+                self.prefix[call[:n]]
+                for n in range(len(call), 0, -1)
+                if call[:n] in self.prefix
+            ),
+            None,
+        )
+
+
+def award_reason(profile, entity, band, mode, awards):
+    if profile == "All spots":
+        return ""
+    if awards is None:
+        return "Awaiting complete logbook"
+    if not entity:
+        return "DXCC unresolved"
+    entry = awards.get(str(entity))
+    if profile == "ATNO" and entry:
+        return "Entity worked on some band or mode"
+    if profile == "All-time unconfirmed" and entry and entry["confirmed"]:
+        return "Entity confirmed on some band or mode"
+    if profile == "Digital DXCC needed":
+        if mode not in DIGITAL:
+            return "Spot is not digital"
+        if entry and entry["digital"]:
+            return "Digital DXCC confirmed"
+    if profile == "Band-specific DXCC needed" and entry and band in entry["bands"]:
+        return "DXCC confirmed on this band"
+    return ""
+
+
+def evaluate(spots, config, filters, awards, catalog, lotw, now):
+    counts, winners, audit = Counter(), {}, []
+    home = center(config["grid"])
+    for spot in spots:
+        s = spot.copy()
+        rx = config["receivers"].get(s["spotter"], {})
+        if not rx and s["source"] == "RBN":
+            rx = config.get("nodes", {}).get(s["spotter"], {})
+        grid = s.get("grid") or rx.get("grid", "")
+        point = center(grid)
+        # A mobile receiver's old region must not follow it to a different grid.
+        if s.get("grid") and rx.get("grid", "").upper() != grid.upper():
+            rx = {}
+        rx = {**region(point), **{k: v for k, v in rx.items() if v}}
+        km = distance(home, point) if home and point else None
+        entity = config["overrides"].get(s["call"]) or catalog.resolve(s["call"])
+        band = next(
+            (b for b, (lo, hi) in BANDS.items() if lo <= s["khz"] <= hi), "Unknown"
+        )
+        reasons = []
+        if not point:
+            counts["Unknown receiver location"] += 1
+        age = max(0, int(now - s["time"]))
+        if age > filters["age"]:
+            reasons.append("Spot expired")
+        if s["source"] not in filters["sources"]:
+            reasons.append("Source disabled")
+        if band not in filters["bands"]:
+            reasons.append("Band disabled")
+        if s["mode"] not in filters["modes"]:
+            reasons.append("Mode disabled")
+        if filters["snr"] is not None and (
+            s["snr"] is None or s["snr"] < filters["snr"]
+        ):
+            reasons.append("SNR below threshold or missing")
+        if filters["lotw"] and s["call"] not in lotw:
+            reasons.append("LoTW activity unverified")
+        if s["spotter"] in filters["block"]:
+            reasons.append("Spotter blocked")
+        if filters["allow"] and s["spotter"] not in filters["allow"]:
+            reasons.append("Outside spotter allowlist")
+        for key, field in [
+            ("regions", "region"),
+            ("countries", "country"),
+            ("continents", "continent"),
+            ("zones", "zone"),
+        ]:
+            if filters[key] and (not point or rx.get(field) not in filters[key]):
+                reasons.append("Receiver " + field + " outside selection or unknown")
+        if filters["radius"] is not None and (km is None or km > filters["radius"]):
+            reasons.append("Outside receiver radius or distance unknown")
+        award = award_reason(filters["profile"], entity, band, s["mode"], awards)
+        if award:
+            reasons.append(award)
+        s.update(
+            entity=catalog.names.get(entity, "Unresolved"),
+            dxcc=entity,
+            band=band,
+            location=" · ".join(filter(None, [grid, rx.get("region")])) or "Unknown",
+            distance=km,
+            age=age,
+            reasons=reasons,
+        )
+        audit.append(s)
+        if reasons:
+            continue
+        key = (s["call"], band, s["mode"])
+        prior = winners.get(key)
+        rank = lambda row: (row["source"] == "WSJT-X", row["time"], row["id"])
+        if prior and rank(prior) >= rank(s):
+            reasons.append("Duplicate of #" + str(prior["id"]))
+        else:
+            if prior:
+                prior["reasons"].append("Duplicate of #" + str(s["id"]))
+            winners[key] = s
+    for row in audit:
+        counts.update(
+            "Duplicate" if r.startswith("Duplicate") else r for r in row["reasons"]
+        )
+    visible = sorted(
+        winners.values(),
+        key=lambda s: (s["source"] == "WSJT-X", s["time"]),
+        reverse=True,
+    )
+    return visible, counts, audit

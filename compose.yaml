@@ -1,0 +1,30 @@
+name: dxhunter
+services:
+  hunter:
+    build: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8096:8096/tcp"
+      - "2237:2237/udp"
+    volumes:
+      - /opt/homelab/dxhunter/data:/data
+      - /opt/homelab/dxhunter/secrets:/run/dxhunter:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD","python","-c","import ssl,urllib.request; urllib.request.urlopen('https://127.0.0.1:8096/healthz',context=ssl._create_unverified_context(),timeout=4).read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
