@@ -52,7 +52,7 @@ basic = HTTPBasic(auto_error=False)
 CHALLENGE = {"WWW-Authenticate": 'Basic realm="DX Hunter"'}
 
 
-def admin(request: Request, c: HTTPBasicCredentials | None = Depends(basic)):
+async def admin(request: Request, c: HTTPBasicCredentials | None = Depends(basic)):
     s = request.app.state.svc
     if not s.has_login:
         raise HTTPException(409, "Setup required · open /setup")
@@ -61,7 +61,9 @@ def admin(request: Request, c: HTTPBasicCredentials | None = Depends(basic)):
     return s
 
 
-def setup_access(request: Request, c: HTTPBasicCredentials | None = Depends(basic)):
+async def setup_access(
+    request: Request, c: HTTPBasicCredentials | None = Depends(basic)
+):
     """Open until the first login exists, then the normal login applies."""
     s = request.app.state.svc
     if s.has_login and (not c or not s.check_login(c.username, c.password)):
@@ -122,7 +124,7 @@ async def home(request: Request, c: HTTPBasicCredentials | None = Depends(basic)
     s = request.app.state.svc
     if not s.has_login:
         return FileResponse(ASSETS / "static" / "setup.html")
-    admin(request, c)
+    await admin(request, c)
     if not s.configured:
         return RedirectResponse("/setup", 303)
     return FileResponse(ASSETS / "static" / "index.html")
