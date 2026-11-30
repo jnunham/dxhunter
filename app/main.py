@@ -15,7 +15,15 @@ from . import geo, wavelog
 from .config import Filters, Preset, Setup, Station, StationUpdate, WavelogTest
 from .core import BANDS, PROFILES, SOURCES, center, distance
 from .feeds import CLUSTERS
-from .service import ASSETS, Service
+from .service import ASSETS, Service, log as log_event
+
+
+def log_failure(event, exc, secret="", **fields):
+    detail = (type(exc).__name__ + ": " + str(exc))[:500]
+    if secret:
+        detail = detail.replace(secret, "***")
+        fields = {k: str(v).replace(secret, "***") for k, v in fields.items()}
+    log_event(event + "_error", error=detail, **fields)
 
 
 @asynccontextmanager
@@ -88,6 +96,15 @@ async def invalid(request, exc):
             + ", ".join(".".join(map(str, e["loc"])) for e in exc.errors())
         },
         422,
+    )
+
+
+@app.exception_handler(Exception)
+async def crashed(request, exc):
+    log_failure("request", exc, path=request.url.path)
+    return JSONResponse(
+        {"detail": "Internal error (" + type(exc).__name__ + ") · see container logs"},
+        500,
     )
 
 
@@ -311,23 +328,36 @@ async def setup_wavelog(body: WavelogTest, s=Depends(setup_access)):
                 "HTTP "
                 + str(exc.code)
                 + (" · check the API key" if exc.code in (401, 403) else "")
+                + (
+                    " · Wavelog redirected; use its exact base URL"
+                    if 300 <= exc.code < 400
+                    else ""
+                )
             )
             continue
         except (URLError, OSError) as exc:
             error = "Cannot reach Wavelog · " + str(getattr(exc, "reason", exc))
             continue
         except ValueError:
-            error = "That address did not return Wavelog API data"
+            error = "That address did not return Wavelog API data (not JSON)"
             continue
-        if isinstance(rows, list) and rows:
-            return dict(
-                url=base,
-                stations=[
-                    dict(id=int(r["station_id"]), name=str(r["station_profile_name"]))
-                    for r in rows
-                ],
-            )
+        except Exception as exc:  # noqa: BLE001 - report, never crash the wizard
+            error = "Unexpected reply from Wavelog · " + type(exc).__name__
+            log_failure("wavelog_test", exc, key)
+            continue
+        try:
+            stations = [
+                dict(id=int(r["station_id"]), name=str(r["station_profile_name"]))
+                for r in rows
+            ]
+        except (TypeError, KeyError, ValueError) as exc:
+            error = "Wavelog answered, but not with a station list"
+            log_failure("wavelog_test", exc, key, sample=str(rows)[:300])
+            continue
+        if stations:
+            return dict(url=base, stations=stations)
         error = "Connected, but the key sees no station locations"
+    log_event("wavelog_test_failed", reason=error)
     raise HTTPException(422, error)
 
 
