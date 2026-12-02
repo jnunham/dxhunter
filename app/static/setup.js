@@ -555,6 +555,7 @@ async function finish() {
     row.className = "modegroup";
     head.type = "button";
     head.className = "grouphead";
+    head.title = "Tick or untick all of these. Spots come from " + (state.mode_from?.[group] || "any source") + ".";
     box.className = "choices";
     for (const v of list) {
       const label = el("label"),
@@ -574,6 +575,9 @@ async function finish() {
     row.append(head, box);
     field.append(row);
   }
+  const note = el("p", "RBN skimmers decode CW, RTTY, FT8 and FT4 only. Phone and image spots come from people on a DX cluster, so they need the DX cluster turned on.");
+  note.className = "hint";
+  field.append(note);
   $("huntchips").append(field);
   if (state.configured && s.url && state.has_key) {
     // Re-running setup: the saved Wavelog connection is fine as-is.

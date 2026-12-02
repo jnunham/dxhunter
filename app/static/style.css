@@ -681,3 +681,7 @@ code {
     grid-template-columns: 1fr;
   }
 }
+.seg button.nofeed {
+  opacity: 0.45;
+  text-decoration: line-through;
+}

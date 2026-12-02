@@ -83,7 +83,9 @@ function modeChips(root, groups, selected) {
     row.className = "modegroup";
     head.type = "button";
     head.className = "grouphead";
-    head.title = "Tick or untick every " + group + " mode";
+    head.title =
+      "Tick or untick every " + group + " mode. Spots come from " +
+      (config.mode_from?.[group] || "any source") + ".";
     box.className = "choices";
     for (const v of list) {
       const label = el("label"),
@@ -103,6 +105,9 @@ function modeChips(root, groups, selected) {
     row.append(head, box);
     field.append(row);
   }
+  const note = el("p", "RBN skimmers decode CW, RTTY, FT8 and FT4 only. Phone and image spots come from people on a DX cluster, so they need the DX cluster turned on.");
+  note.className = "hint";
+  field.append(note);
   $(root).append(field);
 }
 function mark(form, name, values) {
@@ -288,7 +293,16 @@ function paintQuick() {
       n = list.filter((m) => f.modes.includes(m)).length;
     b.classList.toggle("on", n === list.length);
     b.classList.toggle("some", n > 0 && n < list.length);
-    b.title = n === list.length ? "All shown" : n ? "Some shown (Filters tab picks which)" : "Hidden";
+    const noFeed =
+      config.needs_cluster.includes(b.dataset.modegroup) &&
+      !config.station.feeds.includes("Cluster");
+    b.classList.toggle("nofeed", noFeed);
+    b.title =
+      (n === list.length ? "Shown" : n ? "Some shown (Filters tab picks which)" : "Hidden") +
+      ". Spots come from " +
+      config.mode_from[b.dataset.modegroup] +
+      "." +
+      (noFeed ? " Turn on a DX cluster in Station settings to get these." : "");
   });
   document.querySelectorAll("[data-band]").forEach((b) => {
     b.classList.toggle("on", f.bands.includes(b.dataset.band));

@@ -182,6 +182,8 @@ async def settings(s=Depends(admin)):
         sources=SOURCES,
         hunts=PROFILES,
         modes=modes.GROUPS,
+        mode_from=modes.FROM,
+        needs_cluster=sorted(modes.NEEDS_CLUSTER),
         entities=s.catalog.names,
         regions=geo.available(),
     )
@@ -395,6 +397,8 @@ async def setup_state(s=Depends(setup_access)):
         sources=SOURCES,
         hunts=PROFILES,
         modes=modes.GROUPS,
+        mode_from=modes.FROM,
+        needs_cluster=sorted(modes.NEEDS_CLUSTER),
         wsjt_senders=seen,
         wsjt_state=s.sources.get("WSJT-X"),
         tls=os.environ.get("DXH_TLS", "on") != "off",

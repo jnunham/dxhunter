@@ -62,13 +62,15 @@ Above the table:
 
 - **Heard by** switches between **My WSJT-X** (only stations your own radio decoded), **RBN** (only Reverse Beacon Network skimmers) and **Both** (every source, including your DX cluster). It takes effect immediately and is saved like the other filters.
 - **Bands**: click a band to hide or show it. The Filters tab has the same settings plus modes, SNR, receiver geography and more.
-- **Modes**: click a group (CW, Phone, WSJT-X, Keyboard digital, Image, Unknown) to hide or show all of it. An outlined group means only some of its modes are shown; the Filters tab picks individual modes:
+- **Modes**: click a group (CW, Phone, WSJT-X, Other digital, Image, Unknown) to hide or show all of it. An outlined group means only some of its modes are shown; the Filters tab picks individual modes:
   - CW
   - Phone: SSB, AM, FM, digital voice (D-STAR, C4FM, DMR, FreeDV, M17)
   - WSJT-X modes: FT8, FT4, JT65, JT9, Q65, MSK144, FST4, JT4
-  - Keyboard digital: RTTY, PSK, JS8, Olivia, Contestia, MFSK, Hellschreiber, Domino, Thor, VarAC, Packet, PACTOR
+  - Other digital: RTTY, PSK, JS8, Olivia, Contestia, MFSK, Hellschreiber, Domino, Thor, VarAC, Packet, PACTOR
   - Image: SSTV, Fax
   
+  **Where each kind of spot comes from.** RBN skimmers are automatic decoders: they hear CW, RTTY, FT8 and FT4, never voice. Phone and image (SSTV) spots only arrive when a person spots them on a **DX cluster**, so turn one on in Station settings (WA9PIE-2 is offered as a preset) if you hunt on phone. Without a cluster, the Phone and Image buttons are shown struck through. Your own WSJT-X adds whatever it decodes (FT8, FT4, JT65, Q65…).
+
   Modes are read from spot comments (RBN always names one) and from WSJT-X. When a cluster spot doesn't say, DX Hunter guesses from the frequency (FT8/FT4/JS8 calling frequencies, then the band plan's CW and phone segments) and shows the guess with a **?**, e.g. "SSB?". Spots in the shared data sub-bands are left as Unknown rather than guessed.
 - **Sort** by newest spot or by best chance.
 
