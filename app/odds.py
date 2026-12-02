@@ -20,11 +20,11 @@ the reasons behind it so you can judge for yourself.
 from collections import defaultdict
 
 from .core import center, distance, band_of, receiver_grid
+from .modes import WEAK_SIGNAL
 
 WINDOW = 20 * 60
 NEAR_KM = 800  # "near you": about 500 miles
 FAR_SIDE_KM = 2500  # "near the DX": within this of its entity's centre
-DIGITAL_SNR = {"FT8", "FT4", "JT65", "Q65", "MSK144"}
 
 
 def _ago(seconds):
@@ -36,7 +36,7 @@ def _strength(mode, snr):
     """0..1 for how comfortably a skimmer heard it (higher = easier for you)."""
     if snr is None:
         return 0.5
-    if mode in DIGITAL_SNR:  # WSJT-X style, -24 (limit) .. +10
+    if mode in WEAK_SIGNAL:  # WSJT-X style, -24 (limit) .. +10
         return max(0.0, min(1.0, (snr + 20) / 25))
     return max(0.0, min(1.0, (snr - 5) / 25))  # RBN CW/RTTY dB above noise, 5 .. 30
 

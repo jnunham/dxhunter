@@ -187,8 +187,10 @@ class Feeds(unittest.TestCase):
             "Cluster",
             86400,
         )
+        # No mode in the comment: guessed from the 20 m phone segment, and marked.
         self.assertEqual(
-            (row["call"], row["spotter"], row["mode"]), ("KR9K", "KO4USA", "Unknown")
+            (row["call"], row["spotter"], row["mode"], row["mode_est"]),
+            ("KR9K", "KO4USA", "SSB", True),
         )
 
     def test_cluster(self):

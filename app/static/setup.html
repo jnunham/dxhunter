@@ -90,15 +90,27 @@
         </div>
       </section>
 
-      <section data-step="wavelog" data-title="Wavelog">
+      <section data-step="wavelog" data-title="Logbook">
         <small>STEP · YOUR LOGBOOK</small>
-        <h1>Connect Wavelog</h1>
+        <h1>Your logbook</h1>
         <p>
           DX Hunter reads your log (never writes to it) to know which DXCC
-          entities you have worked and confirmed. In Wavelog, create a
-          <b>read-only</b> API key under your account menu → <i>API Keys</i>.
+          entities you have worked and confirmed. Pick where it comes from.
+          QSOs you log in WSJT-X are added as you make them, whichever you pick.
         </p>
-        <div class="panel fields">
+        <div class="panel">
+          <div class="choices">
+            <label><input type="radio" name="lbsource" value="wavelog" /> Wavelog</label
+            ><label><input type="radio" name="lbsource" value="lotw" /> ARRL Logbook of the World</label
+            ><label><input type="radio" name="lbsource" value="adif" /> ADIF file from any logging program</label
+            ><label><input type="radio" name="lbsource" value="none" /> Not now (All spots hunt only)</label>
+          </div>
+        </div>
+        <div class="panel fields" id="lb-wavelog">
+          <p class="wide hint">
+            In Wavelog, create a <b>read-only</b> API key under your account
+            menu → <i>API Keys</i>.
+          </p>
           <label class="wide"
             >Wavelog address<input
               id="url"
@@ -116,10 +128,42 @@
             <span id="wlstatus" class="hint"></span>
           </div>
           <div class="wide" id="wlstations"></div>
-          <label class="check wide"
-            ><input type="checkbox" id="skipwl" /> Skip for now (only “All
-            spots” works until Wavelog is connected)</label
-          >
+          <input type="checkbox" id="skipwl" hidden />
+        </div>
+        <div class="panel fields" id="lb-lotw" hidden>
+          <p class="wide hint">
+            Downloads your QSOs from LoTW every 6 hours. Only QSOs you've
+            uploaded to LoTW count, and only LoTW confirmations (not paper
+            QSLs). Your password is stored encrypted.
+          </p>
+          <label
+            >LoTW username<input
+              id="lotw_user"
+              autocomplete="username"
+              placeholder="Usually your callsign"
+          /></label>
+          <label
+            >LoTW password<input
+              id="lotw_password"
+              type="password"
+              autocomplete="current-password"
+          /></label>
+          <div class="wide actions tight">
+            <button type="button" id="testlotw">Test LoTW login</button>
+            <span id="lotwstatus" class="hint"></span>
+          </div>
+        </div>
+        <div class="panel fields" id="lb-adif" hidden>
+          <p class="wide hint">
+            Export an ADIF (.adi) file from your logging program: Log4OM, N1MM,
+            HRD, MacLoggerDX, or WSJT-X's own <i>wsjtx_log.adi</i>. Upload a
+            fresh one now and then in Station settings.
+          </p>
+          <div class="wide actions tight">
+            <input type="file" id="adiffile" accept=".adi,.adif,.ADI,.ADIF" />
+            <button type="button" id="uploadadif">Upload</button>
+            <span id="adifstatus" class="hint"></span>
+          </div>
         </div>
       </section>
 

@@ -8,12 +8,12 @@ import struct
 import time
 
 from .core import CALL, GRID
+from . import modes
 
 LINE = re.compile(
     r"^DX de ([A-Z0-9/#-]+):?\s+(\d+(?:\.\d+)?)\s+([A-Z0-9/]+)\s+(.*?)\s*(\d{4})Z(?:\s+.*)?$",
     re.I,
 )
-MODE = re.compile(r"\b(FT8|FT4|CW|RTTY|SSB|PSK31|JT65|Q65|MSK144)\b", re.I)
 SNR = re.compile(r"([+-]?\d+)\s*dB\b", re.I)
 # Fixed public endpoints. The traditional DX cluster is chosen by the user
 # (host and port in Station settings), so it is not listed here.
@@ -51,11 +51,17 @@ def cluster(line, source, now):
     hh, mm = int(m[5][:2]), int(m[5][2:])
     if hh > 23 or mm > 59:
         return None
-    mode, snr = MODE.search(m[4]), SNR.search(m[4])
+    snr = SNR.search(m[4])
+    khz = float(m[2])
+    # The comment usually names the mode (RBN always does). If not, guess
+    # from where on the band it is and mark the guess.
+    mode = modes.from_comment(m[4])
+    guessed = mode is None and modes.from_frequency(khz)
     return dict(
         call=m[3].upper(),
-        khz=float(m[2]),
-        mode=mode[1].upper() if mode else "Unknown",
+        khz=khz,
+        mode=mode or guessed or "Unknown",
+        mode_est=bool(guessed),
         snr=int(snr[1]) if snr else None,
         spotter=m[1].upper().removesuffix("-#").rstrip("#"),
         source=source,
@@ -170,8 +176,9 @@ class Packet:
 
 
 class Receiver(asyncio.DatagramProtocol):
-    def __init__(self, settings, add, state, drop):
+    def __init__(self, settings, add, state, drop, logged=None):
         self.settings, self.add, self.state, self.drop = settings, add, state, drop
+        self.logged = logged  # called with the ADIF text of each QSO you log
         self.sessions = {}
         self.senders = {}
         self.closed = asyncio.Event()
@@ -195,6 +202,11 @@ class Receiver(asyncio.DatagramProtocol):
                 raise ValueError("Unsupported WSJT-X header")
             key = (addr, p.string())
             now = time.time()
+            if kind == 12:
+                # "Logged ADIF": WSJT-X sends the record of each QSO you log.
+                if self.logged:
+                    self.logged(p.string())
+                return
             if kind == 1:
                 hz, mode = p.read("Q"), p.string()
                 for _ in range(3):
@@ -218,7 +230,11 @@ class Receiver(asyncio.DatagramProtocol):
                 _, hz, call, grid, _ = status
                 if call != cfg["call"]:
                     raise ValueError("Different station callsign")
-                mode = {"~": "FT8", "+": "FT4"}.get(marker)
+                # The decode's marker says FT8 / FT4; for the other modes use
+                # the mode WSJT-X reported in its last Status message.
+                mode = {"~": "FT8", "+": "FT4"}.get(marker) or modes.canonical(
+                    status[4]
+                )
                 if not mode:
                     raise ValueError("Unsupported decode mode")
                 words = message.upper().replace("<", "").replace(">", "").split()

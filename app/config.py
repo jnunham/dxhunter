@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from . import modes
 from .core import BANDS, CALL, DEFAULT, GRID, PROFILES, SOURCES
 
 
@@ -51,6 +52,12 @@ class Filters(Model):
         allowed = {"bands": BANDS, "sources": SOURCES}
         if info.field_name in allowed and set(v) - set(allowed[info.field_name]):
             raise ValueError("Unknown option")
+        if info.field_name == "modes":
+            # Older settings used e.g. "PSK31"; map every spelling to one name.
+            names = [modes.canonical(m) for m in v]
+            if None in names:
+                raise ValueError("Unknown mode")
+            v = names
         return list(dict.fromkeys(v))
 
 
@@ -75,6 +82,9 @@ class Station(Model):
     cluster_host: str = Field("", pattern=r"^[A-Za-z0-9.-]{0,253}$")
     cluster_port: int = Field(8000, ge=1, le=65535)
     grid: str = ""
+    # Where your log comes from: Wavelog, LoTW, an ADIF file, or nothing.
+    logbook: str = Field("wavelog", pattern=r"^(wavelog|lotw|adif|none)$")
+    lotw_user: str = Field("", max_length=64, pattern=r"^[A-Za-z0-9/._@-]*$")
     url: str = ""
     extra: list[int] = []
     excluded: list[int] = []
@@ -144,6 +154,7 @@ class Station(Model):
 class StationUpdate(Model):
     station: Station
     key: str = Field("", max_length=512)
+    lotw_password: str = Field("", max_length=256)
 
 
 class Preset(Model):
@@ -162,6 +173,7 @@ class Setup(Model):
     account: Account | None = None
     station: Station
     key: str = Field("", max_length=512)
+    lotw_password: str = Field("", max_length=256)
     filters: Filters
 
     @field_validator("station")
@@ -172,6 +184,11 @@ class Setup(Model):
         if not v.grid:
             raise ValueError("Enter your Maidenhead grid square")
         return v
+
+
+class LotwTest(Model):
+    user: str = Field(min_length=1, max_length=64)
+    password: str = Field("", max_length=256)
 
 
 class WavelogTest(Model):

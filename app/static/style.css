@@ -654,3 +654,30 @@ code {
   padding: 4px 10px;
   font-size: 12px;
 }
+
+/* Grouped mode choices */
+.modegroups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.modegroup {
+  display: grid;
+  grid-template-columns: 9.5rem 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.grouphead {
+  padding: 4px 10px;
+  font-size: 13px;
+  text-align: left;
+}
+.seg button.some {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+@media (max-width: 640px) {
+  .modegroup {
+    grid-template-columns: 1fr;
+  }
+}
