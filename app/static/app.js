@@ -70,6 +70,41 @@ function chips(root, name, values, labels = {}) {
   });
   $(root).append(field);
 }
+// Modes, grouped (CW, Phone, WSJT-X modes...). A group's name toggles all
+// of its modes; each mode can also be ticked on its own.
+function modeChips(root, groups, selected) {
+  const field = el("fieldset");
+  field.className = "modegroups";
+  field.append(el("legend", "Modes"));
+  for (const [group, list] of Object.entries(groups)) {
+    const row = el("div"),
+      head = el("button", group),
+      box = el("div");
+    row.className = "modegroup";
+    head.type = "button";
+    head.className = "grouphead";
+    head.title = "Tick or untick every " + group + " mode";
+    box.className = "choices";
+    for (const v of list) {
+      const label = el("label"),
+        input = el("input");
+      input.type = "checkbox";
+      input.name = "modes";
+      input.value = v;
+      input.checked = !!selected?.includes(v);
+      label.append(input, document.createTextNode(v));
+      box.append(label);
+    }
+    head.onclick = () => {
+      const boxes = [...box.querySelectorAll("input")];
+      const on = !boxes.every((b) => b.checked);
+      boxes.forEach((b) => (b.checked = on));
+    };
+    row.append(head, box);
+    field.append(row);
+  }
+  $(root).append(field);
+}
 function mark(form, name, values) {
   form
     .querySelectorAll('input[name="' + name + '"]')
@@ -156,18 +191,7 @@ function setup() {
     s = $("stationform");
   options(f.elements.profile, config.hunts);
   chips("chips", "bands", config.bands);
-  chips("chips", "modes", [
-    "FT8",
-    "FT4",
-    "CW",
-    "SSB",
-    "RTTY",
-    "JT65",
-    "Q65",
-    "MSK144",
-    "PSK31",
-    "Unknown",
-  ]);
+  modeChips("chips", config.modes, []);
   chips("chips", "sources", config.sources);
   const regions = { ...config.regions };
   for (const r of Object.values(config.station.receivers))
@@ -198,8 +222,23 @@ function setup() {
   const plain = () => {
     const u = s.elements.url.value.trim().toLowerCase();
     $("wlwarn").hidden =
-      !u.startsWith("http://") || /^http:\/\/(localhost|127\.|\[::1\])/.test(u);
+      s.elements.logbook.value !== "wavelog" ||
+      !u.startsWith("http://") ||
+      /^http:\/\/(localhost|127\.|\[::1\])/.test(u);
   };
+  s.elements.logbook.value = config.station.logbook || "wavelog";
+  s.elements.lotw_user.value = config.station.lotw_user || "";
+  s.elements.lotw_password.placeholder = config.has_lotw
+    ? "Stored · leave blank to keep"
+    : "";
+  const showLogbook = () => {
+    const lb = s.elements.logbook.value;
+    s.querySelectorAll("[data-lb]").forEach((n) => (n.hidden = n.dataset.lb !== lb));
+    $("lbhint").textContent = LOGBOOK_HELP[lb];
+    plain();
+  };
+  s.elements.logbook.addEventListener("change", showLogbook);
+  showLogbook();
   s.elements.url.addEventListener("input", plain);
   plain();
   for (const [call, v] of Object.entries(config.station.receivers))
@@ -244,6 +283,13 @@ function paintQuick() {
   document.querySelectorAll("[data-heard]").forEach((b) => {
     b.classList.toggle("on", sameSet(f.sources, HEARD[b.dataset.heard]()));
   });
+  document.querySelectorAll("[data-modegroup]").forEach((b) => {
+    const list = config.modes[b.dataset.modegroup],
+      n = list.filter((m) => f.modes.includes(m)).length;
+    b.classList.toggle("on", n === list.length);
+    b.classList.toggle("some", n > 0 && n < list.length);
+    b.title = n === list.length ? "All shown" : n ? "Some shown (Filters tab picks which)" : "Hidden";
+  });
   document.querySelectorAll("[data-band]").forEach((b) => {
     b.classList.toggle("on", f.bands.includes(b.dataset.band));
     b.setAttribute("aria-pressed", String(f.bands.includes(b.dataset.band)));
@@ -267,6 +313,23 @@ function setupQuick() {
     b.title = band;
     box.append(b);
   }
+  const modebox = $("modetoggles");
+  for (const group of Object.keys(config.modes)) {
+    const b = el("button", group === "Other" ? "Unknown" : group.replace(" modes", ""));
+    b.type = "button";
+    b.dataset.modegroup = group;
+    modebox.append(b);
+  }
+  modebox.addEventListener("click", (e) => {
+    const group = e.target.dataset?.modegroup;
+    if (!group) return;
+    const list = config.modes[group],
+      all = list.every((m) => config.filters.modes.includes(m));
+    const modes = all
+      ? config.filters.modes.filter((m) => !list.includes(m))
+      : [...new Set([...config.filters.modes, ...list])];
+    applyQuick({ modes }).catch((err) => notice(err.message));
+  });
   document.querySelectorAll("[data-heard]").forEach((b) =>
     b.addEventListener("click", () =>
       applyQuick({ sources: HEARD[b.dataset.heard]() }).catch((e) =>
@@ -324,12 +387,21 @@ function draw(d) {
   const locations = Object.entries(d.stations || {})
     .map(([id, n]) => n + " (#" + id + ")")
     .join(", ");
+  const source = {
+    wavelog: "Wavelog",
+    lotw: "LoTW",
+    adif: "ADIF file",
+    none: "No logbook",
+  }[d.logbook || "wavelog"];
   $("syncinfo").textContent =
-    "Wavelog · " +
+    source +
+    " · " +
     d.sync +
-    " · Last complete sync " +
-    when(d.last_sync) +
-    (locations ? " · " + d.qsos + " QSOs · " + locations : "");
+    (d.last_sync ? " · Last update " + when(d.last_sync) : "") +
+    (d.qsos ? " · " + d.qsos + " QSOs" : "") +
+    (locations ? " · " + locations : "") +
+    (d.live ? " · " + d.live + " logged in WSJT-X since" : "");
+  $("sync").hidden = d.logbook === "adif" || d.logbook === "none";
   $("result").textContent =
     d.visible +
     " opportunities" +
@@ -349,7 +421,7 @@ function draw(d) {
         s.entity,
         s.khz.toFixed(2),
         s.band,
-        s.mode,
+        s.mode_est ? s.mode + "?" : s.mode,
         s.spotter,
         s.location,
         s.snr == null ? "—" : s.snr + " dB",
@@ -362,7 +434,7 @@ function draw(d) {
   $("empty").hidden = d.spots.length > 0;
   $("empty").textContent =
     !d.stats && d.profile !== "All spots"
-      ? "Award hunting is waiting for a complete Wavelog sync."
+      ? "Award hunting needs your log: choose a logbook in Station settings (Wavelog, LoTW or an ADIF file)."
       : "No spots match the selected filters.";
   clear(
     "sources",
@@ -493,12 +565,69 @@ on("stationform", "submit", async () => {
   v.overrides = Object.fromEntries(
     readRows("overrides").map((r) => [r.callsign, Number(r.entity)]),
   );
-  await api("station", "PUT", { station: v, key: f.elements.key.value.trim() });
+  v.logbook = f.elements.logbook.value;
+  v.lotw_user = f.elements.lotw_user.value.trim();
+  await api("station", "PUT", {
+    station: v,
+    key: f.elements.key.value.trim(),
+    lotw_password: f.elements.lotw_password.value,
+  });
   f.elements.key.value = "";
-  if ((await api("settings")).has_key)
-    f.elements.key.placeholder = "Stored · leave blank to keep";
+  f.elements.lotw_password.value = "";
+  const fresh = await api("settings");
+  config.station = fresh.station;
+  if (fresh.has_key) f.elements.key.placeholder = "Stored · leave blank to keep";
+  if (fresh.has_lotw)
+    f.elements.lotw_password.placeholder = "Stored · leave blank to keep";
   notice("Station settings saved.");
   await dashboard();
+});
+// ---- logbooks other than Wavelog -------------------------------------------
+const LOGBOOK_HELP = {
+  wavelog:
+    "DX Hunter reads your Wavelog log (read-only) every hour to know what you've worked and confirmed.",
+  lotw:
+    "Downloads your QSOs from ARRL Logbook of the World every 6 hours. Only QSOs you've uploaded to LoTW count, and only LoTW confirmations (not paper QSLs). Your password is stored encrypted.",
+  adif:
+    "Export an ADIF (.adi) file from your logging program (Log4OM, N1MM, HRD, MacLoggerDX, WSJT-X's wsjtx_log.adi…) and upload it here. Upload a fresh one now and then; QSOs you log in WSJT-X are added automatically in between.",
+  none: "Without a logbook only the All spots hunt works. QSOs you log in WSJT-X still count as worked.",
+};
+on("testlotw", "click", async () => {
+  const f = $("stationform");
+  $("lotwstatus").textContent = "Asking LoTW… (it can be slow)";
+  try {
+    const r = await api("setup/lotw", "POST", {
+      user: f.elements.lotw_user.value.trim(),
+      password: f.elements.lotw_password.value,
+    });
+    $("lotwstatus").textContent = "Login works" + (r.today ? " · " + r.today + " QSO(s) today" : "");
+  } catch (e) {
+    $("lotwstatus").textContent = e.message;
+  }
+});
+async function uploadAdif(file, status) {
+  if (!file) throw Error("Choose an ADIF file first.");
+  status.textContent = "Reading " + file.name + "…";
+  const response = await fetch("/api/logbook/adif?name=" + encodeURIComponent(file.name), {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", "X-DX-Hunter": "1" },
+    body: file,
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(body.detail || "Upload failed (" + response.status + ")");
+  status.textContent =
+    body.qsos + " QSOs · " + body.entities + " DXCC entities" +
+    (body.skipped ? " · " + body.skipped + " skipped (no DXCC and callsign not recognised)" : "");
+  return body;
+}
+on("uploadadif", "click", async () => {
+  try {
+    await uploadAdif($("adiffile").files[0], $("adifstatus"));
+    previous = null;
+    await dashboard();
+  } catch (e) {
+    $("adifstatus").textContent = e.message;
+  }
 });
 on("sync", "click", async () => {
   await api("sync", "POST");

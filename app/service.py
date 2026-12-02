@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 
 from cryptography.fernet import Fernet
 
-from . import bootstrap, feeds, odds, reference, wavelog
+from . import bootstrap, feeds, logbook, modes, odds, reference, wavelog
 from .config import Filters, Station
 from .core import SOURCES, Catalog, evaluate
 from .feeds import Receiver, listen_cluster
@@ -38,9 +38,19 @@ class Service:
         stored = self.db.get("station")
         self.cfg = {**Station().model_dump(), **(stored or {})}
         self.filters = {**Filters().model_dump(), **self.db.get("filters", {})}
+        # Settings from older versions name modes differently (PSK31 -> PSK).
+        self.filters["modes"] = list(
+            dict.fromkeys(
+                m for m in map(modes.canonical, self.filters["modes"]) if m
+            )
+        )
         self.presets = self.db.get("profiles", {})
         self.migrate(stored)
-        self.snapshot = self.db.get("snapshot")
+        # base = what the logbook source last gave; snapshot = that plus the
+        # QSOs WSJT-X has reported since.
+        self.base = self.db.get("snapshot")
+        self.live = self.db.get("live_qsos", [])
+        self.snapshot = logbook.merge(self.base, self.live)
         self.sync_state = self.db.get("sync_state", "Waiting for API key")
         entities = json.loads((ASSETS / "entities.json").read_text())
         with (ASSETS / "cty.csv").open(encoding="utf-8") as f:
@@ -170,32 +180,94 @@ class Service:
         self.cache = now, result
         return result
 
+    def set_base(self, base):
+        """New logbook summary (None = forget it), merged with live QSOs."""
+        self.base = base
+        self.db.put(snapshot=base)
+        self.snapshot = logbook.merge(base, self.live)
+        self.cache = None
+
+    def logged(self, text):
+        """A QSO you just logged in WSJT-X: count its entity as worked now,
+        rather than waiting for the logbook to catch up."""
+        try:
+            records = list(logbook.adif_records(text))
+        except (ValueError, UnicodeError):
+            return
+        known = {(q["call"], q["band"], q["mode"], q["date"]) for q in self.live}
+        for r in records:
+            own = r.get("STATION_CALLSIGN") or r.get("OPERATOR")
+            if own and self.cfg["call"] and own != self.cfg["call"]:
+                continue
+            q = logbook.qso(r, self.catalog, self.cfg["overrides"])
+            if not q or (q["call"], q["band"], q["mode"], q["date"]) in known:
+                continue
+            q["time"] = time.time()
+            self.live = (self.live + [q])[-5000:]
+            log("qso_logged", call=q["call"], band=q["band"], mode=q["mode"])
+        self.db.put(live_qsos=self.live)
+        self.snapshot = logbook.merge(self.base, self.live)
+        self.cache = None
+
+    def sync_needs(self):
+        """Why the logbook can't sync right now, or None if it can."""
+        source = self.cfg.get("logbook", "wavelog")
+        if source == "wavelog" and not self.db.get("credential"):
+            return "Enter your Wavelog address and read-only key in Station settings"
+        if source == "lotw" and not self.db.get("lotw_credential"):
+            return "Enter your LoTW username and password in Station settings"
+        if source == "adif":
+            return "Upload a new ADIF file in Station settings to update"
+        if source == "none":
+            return "No logbook chosen: only the All spots hunt works"
+        return None
+
+    def sync_once(self, config):
+        source = config.get("logbook", "wavelog")
+        if source == "lotw":
+            password = self.cipher.decrypt(self.db.get("lotw_credential").encode()).decode()
+            return logbook.lotw_synchronize(
+                config["lotw_user"], password, self.catalog, config["overrides"]
+            )
+        key = self.cipher.decrypt(self.db.get("credential").encode()).decode()
+        return wavelog.synchronize(
+            config["url"], key, config["extra"], excluded=config.get("excluded", [])
+        )
+
     async def sync_loop(self):
         while True:
             self.trigger.clear()
-            token = self.db.get("credential")
             config = self.cfg
-            if token:
+            source = config.get("logbook", "wavelog")
+            waiting = self.sync_needs()
+            delay = 900
+            if source == "adif":
+                self.sync_state = (
+                    "Current · ADIF file" if self.base else "Waiting for an ADIF file"
+                )
+                delay = 86400
+            elif waiting:
+                self.sync_state = (
+                    "No logbook" if source == "none" else "Waiting for credentials"
+                )
+                delay = 86400
+            else:
                 self.busy = True
                 self.sync_state = "Synchronizing"
                 try:
-                    key = self.cipher.decrypt(token.encode()).decode()
-                    result = await asyncio.to_thread(
-                        wavelog.synchronize,
-                        config["url"],
-                        key,
-                        config["extra"],
-                        excluded=config.get("excluded", []),
-                    )
+                    result = await asyncio.to_thread(self.sync_once, config)
                     if self.trigger.is_set():
                         continue
                     result["time"] = time.time()
-                    self.db.put(snapshot=result, sync_state="Current")
-                    self.snapshot = result
+                    result["source"] = source
+                    self.set_base(result)
+                    self.db.put(sync_state="Current")
                     self.sync_state = "Current"
-                    self.cache = None
+                    # LoTW is slow and asks to be polled gently.
+                    delay = 6 * 3600 if source == "lotw" else 3600
                     log(
                         "sync_complete",
+                        source=source,
                         locations=len(result["stations"]),
                         qsos=result["qsos"],
                     )
@@ -214,16 +286,17 @@ class Service:
                             "Export cursor",
                             "Invalid empty",
                             "Wavelog export",
+                            "LoTW ",
+                            "No QSOs",
                         )
                     ):
                         detail = str(exc)
                     self.sync_state = "Failed · " + detail
                     self.db.put(sync_state=self.sync_state)
-                    log("sync_failed", reason=detail)
+                    log("sync_failed", source=source, reason=detail)
                 finally:
                     self.busy = False
             try:
-                delay = 3600 if self.sync_state == "Current" else 900
                 await asyncio.wait_for(self.trigger.wait(), delay)
             except TimeoutError:
                 pass
@@ -256,7 +329,9 @@ class Service:
             transport = None
             want = (self.cfg.get("wsjt_group", ""), self.cfg.get("wsjt_iface", ""))
             try:
-                receiver = Receiver(lambda: self.cfg, self.add, self.sources, self.drop)
+                receiver = Receiver(
+                    lambda: self.cfg, self.add, self.sources, self.drop, self.logged
+                )
                 self.wsjt_senders = receiver.senders
                 sock = feeds.udp_socket(port, *want)
                 (

@@ -5,7 +5,6 @@ const el = (tag, text) => {
   if (text != null) n.textContent = text;
   return n;
 };
-const MODES = ["FT8", "FT4", "CW", "SSB", "RTTY", "JT65", "Q65", "MSK144", "PSK31", "Unknown"];
 const HUNT_HELP = {
   ATNO: "Entities you have never worked on any band or mode.",
   "All-time unconfirmed": "Entities with no confirmation on any band or mode (includes never worked).",
@@ -21,6 +20,8 @@ let state,
   steps = [],
   index = 0,
   wavelog = null, // {url, stations}
+  lotwOk = false,
+  adifDone = false,
   picked = new Set(),
   nodes = [];
 
@@ -112,8 +113,12 @@ function validate(name) {
     if (login && !/^[A-Z0-9/]{3,18}(-[0-9]{1,2})?$/.test(login))
       throw Error("Cluster login should be a callsign with optional -SSID.");
   }
-  if (name === "wavelog" && !$("skipwl").checked) {
-    if (!wavelog) throw Error("Press “Test connection” first, or tick “Skip for now”.");
+  if (name === "wavelog") {
+    const lb = radio("lbsource");
+    if (lb === "wavelog" && !wavelog)
+      throw Error("Press “Test connection” first, or pick another logbook.");
+    if (lb === "lotw" && !lotwOk) throw Error("Press “Test LoTW login” first.");
+    if (lb === "adif" && !adifDone) throw Error("Upload your ADIF file first.");
   }
   if (name === "sources") {
     if ($("feed_cluster").checked && !$("cluster_host").value.trim())
@@ -204,6 +209,50 @@ $("testwl").onclick = async () => {
     $("skipwl").checked = false;
   } catch (e) {
     $("wlstatus").textContent = e.message;
+  }
+};
+
+/* ---------- other logbooks ---------- */
+function showLogbook() {
+  const lb = radio("lbsource");
+  for (const k of ["wavelog", "lotw", "adif"]) $("lb-" + k).hidden = k !== lb;
+  $("skipwl").checked = lb !== "wavelog";
+}
+document.querySelectorAll('input[name="lbsource"]').forEach((r) => (r.onchange = showLogbook));
+$("lotw_user").addEventListener("input", () => (lotwOk = false));
+$("lotw_password").addEventListener("input", () => (lotwOk = false));
+$("testlotw").onclick = async () => {
+  $("lotwstatus").textContent = "Asking LoTW… (it can be slow)";
+  lotwOk = false;
+  try {
+    const r = await api("setup/lotw", "POST", {
+      user: $("lotw_user").value.trim(),
+      password: $("lotw_password").value,
+    });
+    lotwOk = true;
+    $("lotwstatus").textContent = "Login works" + (r.today ? " · " + r.today + " QSO(s) today" : "");
+  } catch (e) {
+    $("lotwstatus").textContent = e.message;
+  }
+};
+$("uploadadif").onclick = async () => {
+  const file = $("adiffile").files[0];
+  if (!file) return ($("adifstatus").textContent = "Choose an ADIF file first.");
+  $("adifstatus").textContent = "Reading " + file.name + "…";
+  try {
+    const response = await fetch("/api/logbook/adif?name=" + encodeURIComponent(file.name), {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream", "X-DX-Hunter": "1" },
+      body: file,
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(body.detail || "Upload failed (" + response.status + ")");
+    adifDone = true;
+    $("adifstatus").textContent =
+      body.qsos + " QSOs · " + body.entities + " DXCC entities" +
+      (body.skipped ? " · " + body.skipped + " skipped (no DXCC and callsign not recognised)" : "");
+  } catch (e) {
+    $("adifstatus").textContent = e.message;
   }
 };
 
@@ -336,6 +385,8 @@ function payload() {
     wsjt_group: radio("wsjtmode") === "multicast" ? $("wsjt_group").value.trim() : "",
     wsjt_iface: radio("wsjtmode") === "multicast" ? $("wsjt_iface").value.trim() : "",
     feeds,
+    logbook: radio("lbsource"),
+    lotw_user: $("lotw_user").value.trim(),
   };
   if (!skip && wavelog) station.url = wavelog.url;
   if (!skip && wavelog && wavelog.stations.length) {
@@ -351,8 +402,14 @@ function payload() {
   f.bands = checked("bands");
   f.modes = checked("modes");
   f.sources = feeds.length ? feeds : state.sources;
-  if (!station.url) f.profile = "All spots";
-  const body = { station, key: skip ? "" : $("key").value.trim(), filters: f };
+  if (station.logbook === "none" || (station.logbook === "wavelog" && !station.url))
+    f.profile = "All spots";
+  const body = {
+    station,
+    key: skip ? "" : $("key").value.trim(),
+    lotw_password: station.logbook === "lotw" ? $("lotw_password").value : "",
+    filters: f,
+  };
   if (state.needs_account || $("changepwbox").checked)
     body.account = { username: $("username").value.trim(), password: $("password").value };
   return body;
@@ -365,13 +422,18 @@ function review() {
       ["Callsign", s.call + "  ·  grid " + s.grid],
       ["Cluster login", s.cluster_login || s.call],
       [
-        "Wavelog",
-        $("skipwl").checked || !wavelog
-          ? "Not connected (All spots only)"
-          : s.url +
-            (wavelog.stations.length
-              ? " · " + (wavelog.stations.length - s.excluded.length) + " location(s) counted"
-              : ""),
+        "Logbook",
+        s.logbook === "lotw"
+          ? "LoTW · " + s.lotw_user
+          : s.logbook === "adif"
+            ? "ADIF file · " + $("adifstatus").textContent
+            : s.logbook === "none" || !wavelog
+              ? "None (All spots only)"
+              : "Wavelog · " +
+                s.url +
+                (wavelog.stations.length
+                  ? " · " + (wavelog.stations.length - s.excluded.length) + " location(s) counted"
+                  : ""),
       ],
       [
         "Sources",
@@ -437,6 +499,19 @@ async function finish() {
   $("cluster_login").value = s.cluster_login || "";
   if (s.cluster_login) $("cluster_login").dataset.edited = "1";
   $("url").value = s.url || "";
+  const lb = s.logbook || "wavelog";
+  document.querySelector('input[name="lbsource"][value="' + lb + '"]').checked = true;
+  $("lotw_user").value = s.lotw_user || "";
+  if (state.configured && lb === "lotw" && state.has_lotw) {
+    lotwOk = true;
+    $("lotw_password").placeholder = "Stored · leave blank to keep";
+    $("lotwstatus").textContent = "Saved login";
+  }
+  if (state.configured && lb === "adif") {
+    adifDone = true;
+    $("adifstatus").textContent = "Using the file uploaded earlier · upload a new one to replace it";
+  }
+  showLogbook();
   $("key").placeholder = state.has_key ? "Stored · leave blank to keep" : "Paste your read-only key";
   $("feed_rbn").checked = s.feeds.includes("RBN");
   $("feed_cluster").checked = s.feeds.includes("Cluster");
@@ -469,7 +544,37 @@ async function finish() {
   $("profile").value = state.filters.profile;
   $("profile").onchange();
   chips("huntchips", "bands", state.bands, state.filters.bands);
-  chips("huntchips", "modes", MODES, state.filters.modes);
+  // Modes in groups; a group's name ticks or unticks all of it.
+  const field = el("fieldset");
+  field.className = "modegroups";
+  field.append(el("legend", "Modes"));
+  for (const [group, list] of Object.entries(state.modes)) {
+    const row = el("div"),
+      head = el("button", group),
+      box = el("div");
+    row.className = "modegroup";
+    head.type = "button";
+    head.className = "grouphead";
+    box.className = "choices";
+    for (const v of list) {
+      const label = el("label"),
+        input = el("input");
+      input.type = "checkbox";
+      input.name = "modes";
+      input.value = v;
+      input.checked = state.filters.modes.includes(v);
+      label.append(input, document.createTextNode(v));
+      box.append(label);
+    }
+    head.onclick = () => {
+      const boxes = [...box.querySelectorAll("input")];
+      const on = !boxes.every((b) => b.checked);
+      boxes.forEach((b) => (b.checked = on));
+    };
+    row.append(head, box);
+    field.append(row);
+  }
+  $("huntchips").append(field);
   if (state.configured && s.url && state.has_key) {
     // Re-running setup: the saved Wavelog connection is fine as-is.
     wavelog = { url: s.url, stations: [] };

@@ -1,8 +1,8 @@
 # DX Hunter
 
-A self-hosted, receive-only DXCC hunting console for amateur radio operators. It watches the Reverse Beacon Network, a traditional DX cluster of your choice and your own WSJT-X, compares every spot against your actual [Wavelog](https://www.wavelog.org/) logbook, and shows only the DXCC opportunities you still need — filtered by who is actually hearing the DX near you.
+A self-hosted, receive-only DXCC hunting console for amateur radio operators. It watches the Reverse Beacon Network, a traditional DX cluster of your choice and your own WSJT-X, compares every spot against your actual logbook ([Wavelog](https://www.wavelog.org/), ARRL Logbook of the World, or an ADIF file from any logging program), and shows only the DXCC opportunities you still need — filtered by who is actually hearing the DX near you.
 
-It runs as a single Docker container. There are no configuration files to edit: the first time you open it in a browser, a setup wizard asks for your callsign, grid square, Wavelog address and API key, spot sources, WSJT-X computer and the receivers near you that should count.
+It runs as a single Docker container. There are no configuration files to edit: the first time you open it in a browser, a setup wizard asks for your callsign, grid square, where your log comes from, spot sources, WSJT-X computer and the receivers near you that should count.
 
 ## Quick start
 
@@ -26,10 +26,16 @@ Open the address in a browser. The wizard walks through:
 
 1. **Login** – choose a username and password for the console. (Until this is done, the first person to open the page sets it — so finish setup right after installing.)
 2. **Station** – your callsign, grid square (a *Use my location* button fills it in when the browser allows), and the login to use on the cluster/RBN. Use an SSID such as `-9` if another program already logs in with your plain callsign.
-3. **Wavelog** – your Wavelog address and a **read-only** API key (Wavelog → account menu → *API Keys*). **Test connection** lists every station location the key can see; untick any that belong to another operator or award account. You can skip this and connect later, but award filtering waits until a sync succeeds.
+3. **Your logbook** – where DX Hunter learns what you've worked and confirmed. Pick one (you can change it later in Station settings):
+   - **Wavelog**: your Wavelog address and a **read-only** API key (Wavelog → account menu → *API Keys*). **Test connection** lists every station location the key can see; untick any that belong to another operator or award account. Synced every hour.
+   - **ARRL Logbook of the World**: your LoTW website username and password (**Test LoTW login** checks them). Your QSOs are downloaded every 6 hours. Only QSOs you've uploaded to LoTW count, and "confirmed" means confirmed on LoTW (paper QSLs aren't in LoTW). LoTW only reports the DXCC entity of confirmed QSOs, so for the others DX Hunter works it out from the callsign.
+   - **ADIF file**: export an `.adi` file from any logging program (Log4OM, N1MM Logger+, HRD, MacLoggerDX, DXKeeper, or WSJT-X's own `wsjtx_log.adi`) and upload it. Upload a fresh export now and then (Station settings → Logbook). QSOs without a DXCC field get one from the callsign; portable calls that can't be placed are counted as skipped.
+   - **Not now**: only the *All spots* hunt works until you pick one.
+
+   Whichever you choose, each QSO you log in WSJT-X counts as **worked** straight away (WSJT-X sends a *Logged ADIF* message), so a station you just worked stops showing as needed without waiting for the next sync or upload.
 4. **Spot sources** – Reverse Beacon Network, a traditional DX cluster (WA9PIE-2 is offered as a preset; enter any host and port), and your WSJT-X. Enter the IPv4 address of the computer running WSJT-X; if WSJT-X is already sending, its address appears as a one-click button.
 5. **Receivers near you** – the nearest active RBN skimmers to your grid, with distances. Count receivers *anywhere*, *within a distance of you*, or *only the skimmers you tick*.
-6. **Hunting** – ATNO, all-time unconfirmed, digital DXCC, band-specific DXCC or all spots, plus bands and modes (default 40–6 m, FT8/FT4).
+6. **Hunting** – ATNO, all-time unconfirmed, digital DXCC, band-specific DXCC or all spots, plus bands and modes (default 40–6 m, FT8/FT4). Modes are grouped; click a group's name to tick or untick all of it.
 7. **Review** – then the dashboard opens and your browser asks for the login you created.
 
 You can run the wizard again any time from **Station settings → Run setup wizard**; it starts with your current settings filled in. Everything else (filters, saved profiles, verified receiver directory, callsign overrides) is in the web interface.
@@ -56,6 +62,14 @@ Above the table:
 
 - **Heard by** switches between **My WSJT-X** (only stations your own radio decoded), **RBN** (only Reverse Beacon Network skimmers) and **Both** (every source, including your DX cluster). It takes effect immediately and is saved like the other filters.
 - **Bands**: click a band to hide or show it. The Filters tab has the same settings plus modes, SNR, receiver geography and more.
+- **Modes**: click a group (CW, Phone, WSJT-X, Keyboard digital, Image, Unknown) to hide or show all of it. An outlined group means only some of its modes are shown; the Filters tab picks individual modes:
+  - CW
+  - Phone: SSB, AM, FM, digital voice (D-STAR, C4FM, DMR, FreeDV, M17)
+  - WSJT-X modes: FT8, FT4, JT65, JT9, Q65, MSK144, FST4, JT4
+  - Keyboard digital: RTTY, PSK, JS8, Olivia, Contestia, MFSK, Hellschreiber, Domino, Thor, VarAC, Packet, PACTOR
+  - Image: SSTV, Fax
+  
+  Modes are read from spot comments (RBN always names one) and from WSJT-X. When a cluster spot doesn't say, DX Hunter guesses from the frequency (FT8/FT4/JS8 calling frequencies, then the band plan's CW and phone segments) and shows the guess with a **?**, e.g. "SSB?". Spots in the shared data sub-bands are left as Unknown rather than guessed.
 - **Sort** by newest spot or by best chance.
 
 The **Chance** column estimates how likely you are to work each station from your QTH right now. It looks at spots on the same band over the last 20 minutes:
@@ -95,6 +109,8 @@ Paper QSL or LoTW received flags Y or V count as confirmation. An eQSL alone doe
 
 | System | Contract used | Verification notes |
 |---|---|---|
+| LoTW | GET `lotwuser/lotwreport.adi` with login, password, `qso_query=1`, `qso_qsl=no` (every uploaded QSO with QSL_RCVD Y/N) and `qso_qsldetail=yes` (DXCC for confirmed QSOs). A refused login returns an HTML page, detected by the missing `<eoh>`. | Checked ARRL's developer documentation. |
+| WSJT-X Logged ADIF | UDP message type 12: id, then the logged QSO as ADIF text. | NetworkMessage.hpp. |
 | Wavelog | GET station_info with a path key. POST get_contacts_adif with key, station_id, fetchfromid and limit. One station per cursor. | Checked documentation and controller implementation. The setup wizard's **Test connection** calls station_info with your key and lists the locations it can see. |
 | RBN digital | TCP telnet.reversebeacon.net:7001, callsign login, DX cluster lines. | Observed the prompt and live FT8 reports. Verified the skimmer suffix, frequency, SNR and UTC time against live traffic. |
 | DX cluster (your choice) | TCP host:port set in the wizard, callsign login, standard `DX de` spot lines. WA9PIE-2 (hrd.wa9pie.net:8000) is offered as a preset. | Verified live against WA9PIE-2 (DXSpider), including trailing bell bytes. Other DXSpider/AR-Cluster/CC Cluster nodes use the same line format but have not each been tested. |
@@ -129,13 +145,13 @@ All commands run from the DX Hunter folder (`cd ~/dxhunter`). They use `sudo` au
 | Forgot password | `docker compose exec hunter python -m app.reset --password && docker compose restart hunter`, then open the page to run setup again |
 | Stop / start | `docker compose stop` / `docker compose up -d` |
 
-**Where data lives.** Settings, filters, saved profiles, the last complete Wavelog snapshot, recent spots and the generated secrets (TLS certificate, the key that encrypts your stored Wavelog API key, your hashed password) are kept in the Docker volume `dxhunter_dxhunter-data`. Nothing is written into the source folder except backups and an optional `.env`.
+**Where data lives.** Settings, filters, saved profiles, the last complete logbook summary, QSOs logged in WSJT-X since, recent spots and the generated secrets (TLS certificate, the key that encrypts your stored Wavelog API key and LoTW password, your hashed password) are kept in the Docker volume `dxhunter_dxhunter-data`. Nothing is written into the source folder except backups and an optional `.env`.
 
-**Backup** takes a consistent online copy of the database plus the secrets folder. The archive contains the encryption key for your Wavelog API key — store it privately. **Restore** makes a safety backup of the current data first, then replaces it. On a new machine: clone the repository, `bash install.sh`, copy your archive over, and `bash restore.sh <archive>`.
+**Backup** takes a consistent online copy of the database plus the secrets folder. The archive contains the encryption key for your Wavelog API key and LoTW password — store it privately. **Restore** makes a safety backup of the current data first, then replaces it. On a new machine: clone the repository, `bash install.sh`, copy your archive over, and `bash restore.sh <archive>`.
 
 **In-app updates.** When a new version is pushed to GitHub, **Update available** appears in the header (the updater checks GitHub every hour; the page asks it every 10 minutes). To check right away, click **Check for updates** at the bottom of any page; the line next to it shows your version and whether you're up to date, or says if the updater isn't running. Click it, then **Update now**: the button shows progress, DX Hunter restarts in about a minute and the page reloads by itself. The list of changes is under *What's new* if you want it. The small `updater` container in `compose.yaml` does this: it pulls the new code, rebuilds and restarts DX Hunter, and puts the previous version back if the new one fails its health check. It needs the Docker socket, so it is never on your network: DX Hunter reaches it on Docker's internal network (or this machine's loopback address with host networking) using a shared token. It won't touch the folder if you've edited files by hand. The first time, run `git pull && docker compose up -d --build` once to start the updater; after that it's all in the browser.
 
-**Security.** DX Hunter serves HTTPS only, with a certificate it creates (your password and Wavelog key are encrypted on your network). Every page and API call needs the login from the setup wizard. After 5 wrong logins from one address, that address waits a minute (doubling up to an hour) before trying again. Changes must come from DX Hunter's own page, and the pages forbid scripts and framing from anywhere else. Station settings warn if your Wavelog address is plain `http://`, because the API key would then cross your network unencrypted. Your stored Wavelog key is encrypted at rest.
+**Security.** DX Hunter serves HTTPS only, with a certificate it creates (your password and Wavelog key are encrypted on your network). Every page and API call needs the login from the setup wizard. After 5 wrong logins from one address, that address waits a minute (doubling up to an hour) before trying again. Changes must come from DX Hunter's own page, and the pages forbid scripts and framing from anywhere else. Station settings warn if your Wavelog address is plain `http://`, because the API key would then cross your network unencrypted. Your stored Wavelog key and LoTW password are encrypted at rest. LoTW's download service only accepts the login in the address, so it is sent that way, over HTTPS.
 
 **Upgrade** (`bash upgrade.sh`, the command-line alternative) does `git pull`, takes a backup, rebuilds and restarts. If the new version fails its health check it rolls back to the previous commit and restarts that. Settings saved by earlier single-station releases (including the old fixed WA9PIE-2 source) are migrated automatically.
 
@@ -150,6 +166,8 @@ Health checks exercise HTTP, SQLite and worker liveness. Feed connections retry 
 | Browser cannot connect | Use `https://` and the port printed by `install.sh`. Check `docker compose ps` shows *healthy*, and that a firewall (e.g. `ufw`) allows the port. |
 | Setup page asks for a login you don't know | Someone (maybe you, earlier) already created one. Reset it: `docker compose exec hunter python -m app.reset --password && docker compose restart hunter`. |
 | Wavelog test fails | HTTP 401/403 means the key is wrong or lacks read access. "Cannot reach" means the address or port is wrong, or the Wavelog host blocks the Docker network. Enter the address you use in your browser, without `/index.php` — the wizard tries both forms. |
+| LoTW "refused the request" | Use your LoTW **website** login (the one for lotw.arrl.org), not your TQSL certificate password. LoTW can be slow; the test allows a minute. |
+| ADIF upload "No QSOs found" | Make sure it's an ADIF (`.adi`) export, not ADX (XML), CSV or Cabrillo. |
 | No award totals | Check the sync state on the dashboard. HTTP 429 is Wavelog's rate limit. A QSO missing a numeric DXCC or an ADIF count mismatch stops publication so a partial log is never treated as complete. |
 | Fewer QSOs than expected | Compare the station IDs shown on the dashboard with your Wavelog locations. Add authorized IDs under *Additional Wavelog station IDs*. |
 | WSJT-X decodes missing | Check the WSJT-X card on the dashboard: it says whether DX Hunter is listening on unicast or a multicast group. For multicast: run `bash install.sh --multicast`, enter the same group as WSJT-X, and check WSJT-X's *Outgoing interfaces* / *Multicast TTL*. Diagnostics → *Source parser diagnostics* shows rejected packets and the sender address seen; the callsign WSJT-X reports must match yours. |

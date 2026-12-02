@@ -12,8 +12,16 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
-from . import geo, updates, wavelog
-from .config import Filters, Preset, Setup, Station, StationUpdate, WavelogTest
+from . import geo, logbook, modes, updates, wavelog
+from .config import (
+    Filters,
+    LotwTest,
+    Preset,
+    Setup,
+    Station,
+    StationUpdate,
+    WavelogTest,
+)
 from .core import BANDS, PROFILES, SOURCES, center, distance
 from .feeds import CLUSTERS
 from .service import ASSETS, Service, log as log_event
@@ -169,33 +177,49 @@ async def settings(s=Depends(admin)):
         filters=s.filters,
         profiles=s.presets,
         has_key=bool(s.db.get("credential")),
+        has_lotw=bool(s.db.get("lotw_credential")),
         bands=list(BANDS),
         sources=SOURCES,
         hunts=PROFILES,
+        modes=modes.GROUPS,
         entities=s.catalog.names,
         regions=geo.available(),
     )
 
 
-def apply_station(s, cfg, key):
+def apply_station(s, cfg, key, lotw_password=""):
     if any(v not in s.catalog.names for v in cfg["overrides"].values()):
         raise HTTPException(422, "Unknown current DXCC entity")
-    if cfg["url"] and cfg["url"] != s.cfg["url"] and not key:
+    if cfg["logbook"] == "wavelog" and cfg["url"] and cfg["url"] != s.cfg["url"] and not key:
         raise HTTPException(422, "Enter the key for the new Wavelog URL")
-    scope_changed = any(
-        cfg[k] != s.cfg.get(k, []) for k in ("url", "extra", "excluded", "call")
-    )
-    changed = key or scope_changed
+    if cfg["logbook"] == "lotw" and not cfg["lotw_user"]:
+        raise HTTPException(422, "Enter your LoTW username")
+    lotw_changed = cfg["lotw_user"] != s.cfg.get("lotw_user", "")
+    if cfg["logbook"] == "lotw" and lotw_changed and not lotw_password:
+        raise HTTPException(422, "Enter the password for the new LoTW username")
+    keys = {
+        "wavelog": ("url", "extra", "excluded", "call"),
+        "lotw": ("lotw_user", "call"),
+    }.get(cfg["logbook"], ())
+    scope_changed = any(cfg[k] != s.cfg.get(k, []) for k in keys)
+    # A summary from a different logbook source no longer applies.
+    # (An ADIF file uploaded during setup is kept: it is the new source.)
+    base_source = (s.base or {}).get("source", "wavelog")
+    if s.base and base_source != cfg["logbook"]:
+        scope_changed = True
+    changed = key or lotw_password or scope_changed or cfg["logbook"] != s.cfg.get("logbook")
     updates = {"station": cfg}
     if key:
         updates["credential"] = s.cipher.encrypt(key.encode()).decode()
+    if lotw_password:
+        updates["lotw_credential"] = s.cipher.encrypt(lotw_password.encode()).decode()
     if scope_changed:
-        updates.update(snapshot=None, sync_state="Awaiting sync")
+        updates.update(sync_state="Awaiting sync")
     s.db.put(**updates)
     s.cfg = cfg
+    if scope_changed:
+        s.set_base(None)
     if changed:
-        if scope_changed:
-            s.snapshot = None
         s.sync_state = "Awaiting sync"
         s.trigger.set()
     s.cache = None
@@ -203,7 +227,7 @@ def apply_station(s, cfg, key):
 
 @app.put("/api/station")
 async def station(body: StationUpdate, s=Depends(admin)):
-    apply_station(s, body.station.model_dump(), body.key)
+    apply_station(s, body.station.model_dump(), body.key, body.lotw_password)
     return {"saved": True}
 
 
@@ -226,8 +250,9 @@ async def profile(body: Preset, s=Depends(admin)):
 
 @app.post("/api/sync")
 async def sync(s=Depends(admin)):
-    if not s.db.get("credential"):
-        raise HTTPException(409, "Enter your Wavelog read key in Station settings")
+    waiting = s.sync_needs()
+    if waiting:
+        raise HTTPException(422, waiting)
     if not s.busy:
         s.trigger.set()
     return {"queued": True}
@@ -268,9 +293,54 @@ async def dashboard(s=Depends(admin)):
         last_sync=snap and snap["time"],
         stations=snap and snap["stations"],
         qsos=snap and snap["qsos"],
+        logbook=s.cfg.get("logbook", "wavelog"),
+        live=snap and snap.get("live"),
         profile=s.filters["profile"],
         call=s.cfg["call"],
     )
+
+
+# ---- logbooks other than Wavelog ----------------------------------------------
+
+
+@app.post("/api/logbook/adif")
+async def upload_adif(request: Request, name: str = "", s=Depends(setup_access)):
+    """An ADIF export from any logging program, sent as the raw file."""
+    data = await request.body()
+    if len(data) > 64_000_000:
+        raise HTTPException(413, "ADIF file larger than 64 MB")
+    try:
+        result = await asyncio.to_thread(
+            logbook.from_adif, data, s.catalog, s.cfg["overrides"]
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    result.update(time=time.time(), source="adif", file=name[:120])
+    if s.has_login and s.cfg.get("logbook") != "adif":
+        # Uploading a file means "use this file", even before pressing Save.
+        s.cfg = {**s.cfg, "logbook": "adif"}
+        s.db.put(station=s.cfg)
+        s.trigger.set()
+    s.set_base(result)
+    s.sync_state = "Current · ADIF file"
+    s.db.put(sync_state=s.sync_state)
+    return {"qsos": result["qsos"], "skipped": result["skipped"], "entities": len(result["awards"])}
+
+
+@app.post("/api/setup/lotw")
+async def test_lotw(body: LotwTest, s=Depends(setup_access)):
+    password = body.password
+    if not password and body.user == s.cfg.get("lotw_user") and s.db.get("lotw_credential"):
+        password = s.cipher.decrypt(s.db.get("lotw_credential").encode()).decode()
+    if not password:
+        raise HTTPException(422, "Enter your LoTW password")
+    try:
+        today = await asyncio.to_thread(logbook.lotw_test, body.user, password)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except OSError as exc:
+        raise HTTPException(502, "Couldn't reach LoTW: " + str(getattr(exc, "reason", exc)))
+    return {"ok": True, "today": today}
 
 
 # ---- in-app updates (relayed to the updater container) ----------------------
@@ -319,10 +389,12 @@ async def setup_state(s=Depends(setup_access)):
         station=s.cfg,
         filters=s.filters,
         has_key=bool(s.db.get("credential")),
+        has_lotw=bool(s.db.get("lotw_credential")),
         clusters=CLUSTERS,
         bands=list(BANDS),
         sources=SOURCES,
         hunts=PROFILES,
+        modes=modes.GROUPS,
         wsjt_senders=seen,
         wsjt_state=s.sources.get("WSJT-X"),
         tls=os.environ.get("DXH_TLS", "on") != "off",
@@ -422,7 +494,9 @@ async def setup_save(
             raise HTTPException(401, "Station login required", headers=CHALLENGE)
         if not s.has_login and not body.account:
             raise HTTPException(422, "Create a login to protect DX Hunter")
-        apply_station(s, body.station.model_dump(), body.key.strip())
+        apply_station(
+            s, body.station.model_dump(), body.key.strip(), body.lotw_password
+        )
         value = body.filters.model_dump()
         s.filters = value
         s.db.put(filters=value, setup_complete=True)

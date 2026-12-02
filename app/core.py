@@ -7,6 +7,7 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
+from . import modes
 from .geo import region
 
 BANDS = {
@@ -133,7 +134,7 @@ def award_reason(profile, entity, band, mode, awards):
     if profile == "All-time unconfirmed" and entry and entry["confirmed"]:
         return "Entity confirmed on some band or mode"
     if profile == "Digital DXCC needed":
-        if mode not in DIGITAL:
+        if mode not in DIGITAL and mode not in modes.DIGITAL:
             return "Spot is not digital"
         if entry and entry["digital"]:
             return "Digital DXCC confirmed"
