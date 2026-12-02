@@ -9,7 +9,7 @@ GROUPS = {
     "CW": ["CW"],
     "Phone": ["SSB", "AM", "FM", "Digital voice"],
     "WSJT-X modes": ["FT8", "FT4", "JT65", "JT9", "Q65", "MSK144", "FST4", "JT4"],
-    "Keyboard digital": [
+    "Other digital": [
         "RTTY",
         "PSK",
         "JS8",
@@ -27,11 +27,24 @@ GROUPS = {
     "Other": ["Unknown"],
 }
 ALL = [m for ms in GROUPS.values() for m in ms]
+
+# Where spots of each kind can come from. RBN skimmers are decoders: they
+# hear CW, RTTY, FT8 and FT4, never voice. Phone (and image) spots only
+# arrive when a person spots them on a DX cluster.
+FROM = {
+    "CW": "RBN skimmers and the DX cluster",
+    "Phone": "the DX cluster only: RBN skimmers can't decode voice, so these are people spotting what they hear",
+    "WSJT-X modes": "your WSJT-X, RBN (FT8 and FT4) and the DX cluster",
+    "Other digital": "RBN (RTTY) and the DX cluster",
+    "Image": "the DX cluster only",
+    "Other": "any source, when the spot doesn't say which mode",
+}
+NEEDS_CLUSTER = {"Phone", "Image"}
 GROUP_OF = {m: g for g, ms in GROUPS.items() for m in ms}
 # Modes whose reports are WSJT-X style SNR (-24 .. +10 dB in 2500 Hz).
 WEAK_SIGNAL = set(GROUPS["WSJT-X modes"])
 # Count for the Digital DXCC hunt. (Image modes and digital voice don't.)
-DIGITAL = WEAK_SIGNAL | set(GROUPS["Keyboard digital"])
+DIGITAL = WEAK_SIGNAL | set(GROUPS["Other digital"])
 
 # Spelling in spot comments, logs (ADIF MODE / SUBMODE) and WSJT-X -> name above.
 ALIASES = {

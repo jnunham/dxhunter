@@ -83,7 +83,9 @@ function modeChips(root, groups, selected) {
     row.className = "modegroup";
     head.type = "button";
     head.className = "grouphead";
-    head.title = "Tick or untick every " + group + " mode";
+    head.title =
+      "Tick or untick every " + group + " mode. Spots come from " +
+      (config.mode_from?.[group] || "any source") + ".";
     box.className = "choices";
     for (const v of list) {
       const label = el("label"),
@@ -103,6 +105,9 @@ function modeChips(root, groups, selected) {
     row.append(head, box);
     field.append(row);
   }
+  const note = el("p", "RBN skimmers decode CW, RTTY, FT8 and FT4 only. Phone and image spots come from people on a DX cluster, so they need the DX cluster turned on.");
+  note.className = "hint";
+  field.append(note);
   $(root).append(field);
 }
 function mark(form, name, values) {
@@ -288,7 +293,16 @@ function paintQuick() {
       n = list.filter((m) => f.modes.includes(m)).length;
     b.classList.toggle("on", n === list.length);
     b.classList.toggle("some", n > 0 && n < list.length);
-    b.title = n === list.length ? "All shown" : n ? "Some shown (Filters tab picks which)" : "Hidden";
+    const noFeed =
+      config.needs_cluster.includes(b.dataset.modegroup) &&
+      !config.station.feeds.includes("Cluster");
+    b.classList.toggle("nofeed", noFeed);
+    b.title =
+      (n === list.length ? "Shown" : n ? "Some shown (Filters tab picks which)" : "Hidden") +
+      ". Spots come from " +
+      config.mode_from[b.dataset.modegroup] +
+      "." +
+      (noFeed ? " Turn on a DX cluster in Station settings to get these." : "");
   });
   document.querySelectorAll("[data-band]").forEach((b) => {
     b.classList.toggle("on", f.bands.includes(b.dataset.band));
@@ -710,18 +724,28 @@ function paintUpdate() {
       ? "Update failed"
       : "Update available";
   b.title = failed ? upd.error || "" : "";
-  $("version").textContent = upd.current ? "· version " + upd.current : "";
-  $("updmsg").textContent = upd.unavailable
-    ? "In-app updates aren't running yet: on the server run git pull && docker compose up -d --build once"
-    : busy
-      ? ""
-      : upd.behind > 0
-        ? "An update is available"
-        : upd.state === "error"
-          ? "Couldn't check: " + (upd.error || "unknown error")
-          : upd.checkedAt
-            ? "Up to date · checked " + new Date(upd.checkedAt).toLocaleTimeString()
-            : "";
+  $("version").textContent = upd.current
+    ? "DX Hunter version " + upd.current
+    : "DX Hunter";
+  $("updatenow").hidden = !!upd.unavailable || busy || !(upd.behind > 0);
+  $("updatenow").textContent = failed ? "Try again" : "Update now";
+  const list = $("changes").querySelector("ul");
+  list.replaceChildren(
+    ...(upd.changes || []).map((c) => el("li", c.subject + " · " + c.when)),
+  );
+  $("changes").hidden = !(upd.behind > 0 && upd.changes?.length);
+  $("updmsg").textContent = updateMessage(busy, failed);
+}
+function updateMessage(busy, failed) {
+  if (upd.unavailable)
+    return "In-app updates aren't running yet: on the server run git pull && docker compose up -d --build once.";
+  if (busy) return "Updating: " + (upd.step || "starting") + " · DX Hunter restarts by itself.";
+  if (failed)
+    return "The last update didn't work: " + (upd.error || "") + " DX Hunter is still on the previous version.";
+  if (upd.behind > 0) return "An update is available.";
+  if (upd.state === "error") return "Couldn't check: " + (upd.error || "unknown error");
+  if (upd.checkedAt) return "Up to date · checked " + new Date(upd.checkedAt).toLocaleTimeString();
+  return "";
 }
 async function updateStatus() {
   try {
@@ -772,21 +796,31 @@ function updateDialog() {
   document.body.append(wrap);
   const close = () => wrap.remove();
   later.onclick = close;
-  wrap.onclick = (e) => e.target === wrap && close();
-  wrap.onkeydown = (e) => e.key === "Escape" && close();
-  go.onclick = async () => {
+  // Braces matter: an on* handler that returns false cancels the click, which
+  // stopped "What's new" from opening.
+  wrap.onclick = (e) => {
+    if (e.target === wrap) close();
+  };
+  wrap.onkeydown = (e) => {
+    if (e.key === "Escape") close();
+  };
+  go.onclick = () => {
     close();
-    try {
-      upd = await api("update/start", "POST");
-    } catch (e) {
-      upd = { ...upd, state: "failed", error: e.message };
-    }
-    paintUpdate();
-    watchUpdate();
+    startUpdate();
   };
   go.focus();
 }
+async function startUpdate() {
+  try {
+    upd = await api("update/start", "POST");
+  } catch (e) {
+    upd = { ...upd, state: "failed", error: e.message };
+  }
+  paintUpdate();
+  watchUpdate();
+}
 function updates() {
+  $("updatenow").addEventListener("click", startUpdate);
   $("checkupd").addEventListener("click", async () => {
     const b = $("checkupd");
     b.disabled = true;
@@ -799,7 +833,6 @@ function updates() {
     paintUpdate();
     b.disabled = false;
     b.textContent = "Check for updates";
-    if (upd.behind > 0) updateDialog();
   });
   $("update").addEventListener("click", () => {
     if (upd.state !== "updating") updateDialog();
