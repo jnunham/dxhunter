@@ -130,10 +130,15 @@ function setFilters(v) {
   for (const k of ["countries", "zones", "allow", "block"])
     f.elements[k].value = v[k].join(", ");
   f.elements.lotw.checked = v.lotw;
+  f.elements.cluster_any.checked = v.cluster_any ?? true;
 }
 function filters() {
   const f = $("filterform"),
-    v = { profile: f.elements.profile.value, lotw: f.elements.lotw.checked };
+    v = {
+      profile: f.elements.profile.value,
+      lotw: f.elements.lotw.checked,
+      cluster_any: f.elements.cluster_any.checked,
+    };
   for (const k of ["bands", "modes", "sources", "regions", "continents"])
     v[k] = checked(f, k);
   for (const k of ["age", "snr", "radius"])
@@ -322,7 +327,22 @@ async function applyQuick(change) {
 // Connection lights on the Heard by switches: green = spots arriving in the
 // last 10 minutes, amber = connected/listening but nothing yet, red =
 // reconnecting or failed, grey = turned off in Station settings.
-function paintSources(states) {
+// "34 spots in the last 10 min: 5 shown, 9 already shown from another
+// source, hidden: 12 Entity worked…" so nothing from a source goes missing.
+function sourceCounts(b) {
+  if (!b) return "";
+  const mins = Math.round(config.filters.age / 60);
+  const hidden = Object.entries(b.hidden)
+    .map(([why, n]) => n + " " + why.toLowerCase())
+    .join(", ");
+  return (
+    " · " + b.received + " spot" + (b.received === 1 ? "" : "s") + " in the last " + mins + " min: " +
+    b.shown + " shown" +
+    (b.also ? ", " + b.also + " already shown from another source" : "") +
+    (hidden ? "; hidden: " + hidden : "")
+  );
+}
+function paintSources(states, counts) {
   document.querySelectorAll("[data-src]").forEach((b) => {
     const src = b.dataset.src,
       v = states?.[src] || { state: "Disabled" },
@@ -341,7 +361,8 @@ function paintSources(states) {
       ": " +
       (!enabled ? "turned off in Station settings → Feeds" : v.state) +
       (v.last ? " · last spot " + when(v.last) : "") +
-      (b.classList.contains("on") ? " · shown (click to hide)" : " · hidden (click to show)");
+      sourceCounts(counts?.[src]) +
+      (b.classList.contains("on") ? " · switched on (click to hide)" : " · switched off (click to show)");
   });
 }
 function setupQuick() {
@@ -489,7 +510,7 @@ function draw(d) {
         s.snr == null ? "—" : s.snr + " dB",
         s.distance == null ? "—" : s.distance + " km",
         s.age + "s",
-        s.source,
+        (s.sources || [s.source]).map((x) => SOURCE_LABEL[x] || x).join(" + "),
       ]),
     ),
   );
@@ -498,11 +519,16 @@ function draw(d) {
     !d.stats && d.profile !== "All spots"
       ? "Award hunting needs your log: choose a logbook in Station settings (Wavelog, LoTW or an ADIF file)."
       : "No spots match the selected filters.";
-  paintSources(d.sources);
+  paintSources(d.sources, d.by_source);
   clear(
     "sources",
     Object.entries(d.sources).map(([k, v]) =>
-      card(k, v.state + (v.last ? " · last spot " + when(v.last) : "")),
+      card(
+        SOURCE_LABEL[k] || k,
+        v.state +
+          (v.last ? " · last spot " + when(v.last) : "") +
+          sourceCounts(d.by_source?.[k]),
+      ),
     ),
   );
   clear(
