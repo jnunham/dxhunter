@@ -111,6 +111,11 @@ class Catalog:
             return self.exact[call]
         if "/" in call:
             return None
+        # KG4 is Guantanamo Bay only with a two-letter suffix (KG4AB). KG4
+        # with three letters (KG4ABC) is an ordinary US callsign; Big CTY
+        # leaves that rule to the program.
+        if re.fullmatch(r"KG4[A-Z]{3}", call):
+            return self.prefix.get("K")
         return next(
             (
                 self.prefix[call[:n]]
@@ -149,9 +154,10 @@ def band_of(khz):
 
 def receiver_grid(spot, config):
     """Where the receiving station is: its own reported grid, a verified
-    receiver from Station settings, or the RBN node list."""
+    receiver from Station settings, or the RBN node list (clusters relay
+    skimmer spots too)."""
     rx = config["receivers"].get(spot["spotter"], {})
-    if not rx and spot["source"] == "RBN":
+    if not rx and spot["source"] in ("RBN", "Cluster"):
         rx = config.get("nodes", {}).get(spot["spotter"], {})
     return spot.get("grid") or rx.get("grid", "")
 
@@ -162,7 +168,8 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
     for spot in spots:
         s = spot.copy()
         rx = config["receivers"].get(s["spotter"], {})
-        if not rx and s["source"] == "RBN":
+        if not rx and s["source"] in ("RBN", "Cluster"):
+            # A cluster relays RBN skimmer spots too: place those skimmers.
             rx = config.get("nodes", {}).get(s["spotter"], {})
         grid = s.get("grid") or rx.get("grid", "")
         point = center(grid)
@@ -178,6 +185,11 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
         reasons = []
         if not point:
             counts["Unknown receiver location"] += 1
+        # Receiver geography and the spotter allowlist are about skimmers.
+        # Most DX cluster spots come from people whose location isn't known;
+        # by default they aren't held to those filters (or none would show).
+        person = s["source"] == "Cluster" and not point
+        geo = not (person and filters.get("cluster_any", True))
         age = max(0, int(now - s["time"]))
         if age > filters["age"]:
             reasons.append("Spot expired")
@@ -195,7 +207,7 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
             reasons.append("LoTW activity unverified")
         if s["spotter"] in filters["block"]:
             reasons.append("Spotter blocked")
-        if filters["allow"] and s["spotter"] not in filters["allow"]:
+        if geo and filters["allow"] and s["spotter"] not in filters["allow"]:
             reasons.append("Outside spotter allowlist")
         for key, field in [
             ("regions", "region"),
@@ -203,9 +215,9 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
             ("continents", "continent"),
             ("zones", "zone"),
         ]:
-            if filters[key] and (not point or rx.get(field) not in filters[key]):
+            if geo and filters[key] and (not point or rx.get(field) not in filters[key]):
                 reasons.append("Receiver " + field + " outside selection or unknown")
-        if filters["radius"] is not None and (km is None or km > filters["radius"]):
+        if geo and filters["radius"] is not None and (km is None or km > filters["radius"]):
             reasons.append("Outside receiver radius or distance unknown")
         award = award_reason(filters["profile"], entity, band, s["mode"], awards)
         if award:
@@ -227,9 +239,13 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
         rank = lambda row: (row["source"] == "WSJT-X", row["time"], row["id"])
         if prior and rank(prior) >= rank(s):
             reasons.append("Duplicate of #" + str(prior["id"]))
+            # One row per station, but it lists every source that heard it.
+            prior["sources"] = sorted({*prior["sources"], s["source"]})
         else:
+            s["sources"] = [s["source"]]
             if prior:
                 prior["reasons"].append("Duplicate of #" + str(s["id"]))
+                s["sources"] = sorted({*prior["sources"], s["source"]})
             winners[key] = s
     for row in audit:
         counts.update(
@@ -241,3 +257,22 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
         reverse=True,
     )
     return visible, counts, audit
+
+
+def source_summary(audit, filters):
+    """Per source: how many recent spots arrived, how many show, how many
+    are the same station already shown in another row, and why the rest are
+    hidden, so nothing from a source is silently lost."""
+    out = {}
+    for row in audit:
+        if row["age"] > filters["age"]:
+            continue
+        b = out.setdefault(row["source"], dict(received=0, shown=0, also=0, hidden=Counter()))
+        b["received"] += 1
+        if not row["reasons"]:
+            b["shown"] += 1
+        elif all(r.startswith("Duplicate") for r in row["reasons"]):
+            b["also"] += 1
+        else:
+            b["hidden"][row["reasons"][0]] += 1
+    return {k: dict(v, hidden=dict(v["hidden"].most_common(4))) for k, v in out.items()}

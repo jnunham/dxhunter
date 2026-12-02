@@ -20,6 +20,8 @@ class Filters(Model):
     snr: int | None = Field(None, ge=-60, le=100)
     radius: float | None = Field(None, gt=0, le=20100)
     lotw: bool = False
+    # DX cluster spots from people (location unknown) ignore receiver filters.
+    cluster_any: bool = True
     regions: list[str] = []
     countries: list[str] = []
     continents: list[str] = []

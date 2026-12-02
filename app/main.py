@@ -22,7 +22,7 @@ from .config import (
     StationUpdate,
     WavelogTest,
 )
-from .core import BANDS, PROFILES, SOURCES, center, distance
+from .core import BANDS, PROFILES, SOURCES, center, distance, source_summary
 from .feeds import CLUSTERS
 from .service import ASSETS, Service, log as log_event
 
@@ -262,7 +262,7 @@ async def sync(s=Depends(admin)):
 
 @app.get("/api/dashboard")
 async def dashboard(s=Depends(admin)):
-    visible, counts, _ = s.view()
+    visible, counts, audit = s.view()
     snap = s.snapshot
     stats = None
     if snap:
@@ -281,6 +281,7 @@ async def dashboard(s=Depends(admin)):
         visible=len(visible),
         stats=stats,
         counts=counts,
+        by_source=source_summary(audit, s.filters),
         retained=len(s.spots),
         dropped=s.drops,
         sources={
