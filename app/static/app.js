@@ -229,6 +229,7 @@ function setup() {
     ? "Stored · leave blank to keep"
     : "Enter read-only key";
   mark(s, "feeds", config.station.feeds);
+  s.elements.locate_spotters.checked = config.station.locate_spotters ?? true;
   const plain = () => {
     const u = s.elements.url.value.trim().toLowerCase();
     $("wlwarn").hidden =
@@ -527,7 +528,14 @@ function draw(d) {
         SOURCE_LABEL[k] || k,
         v.state +
           (v.last ? " · last spot " + when(v.last) : "") +
-          sourceCounts(d.by_source?.[k]),
+          sourceCounts(d.by_source?.[k]) +
+          (k === "Cluster" && d.spotter_lookups
+            ? " · spotters located: " +
+              d.spotter_lookups.located +
+              (d.spotter_lookups.pending ? ", " + d.spotter_lookups.pending + " to look up" : "") +
+              (/Paused|limit/.test(d.spotter_lookups.state) ? " (" + d.spotter_lookups.state + ")" : "") +
+              (d.spotter_lookups.state === "Off" ? " (lookups off)" : "")
+            : ""),
       ),
     ),
   );
@@ -655,6 +663,7 @@ on("stationform", "submit", async () => {
     readRows("overrides").map((r) => [r.callsign, Number(r.entity)]),
   );
   v.logbook = f.elements.logbook.value;
+  v.locate_spotters = f.elements.locate_spotters.checked;
   v.lotw_user = f.elements.lotw_user.value.trim();
   await api("station", "PUT", {
     station: v,

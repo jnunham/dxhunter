@@ -94,6 +94,8 @@ class Station(Model):
     wsjt_group: str = ""
     wsjt_iface: str = ""
     feeds: list[str] = SOURCES
+    # Look up where US DX cluster spotters are (callook.info, FCC data).
+    locate_spotters: bool = True
     receivers: dict[str, ReceiverLocation] = {}
     overrides: dict[str, int] = {}
 

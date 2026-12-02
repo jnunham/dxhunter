@@ -61,7 +61,13 @@ Optionally restrict DX Hunter to one sender with **Only accept WSJT-X from IPv4*
 Above the table:
 
 - **Heard by** has one switch per source: **My WSJT-X** (stations your own radio decoded), **RBN** (Reverse Beacon Network skimmers) and **DX cluster** (spots posted by people, the only source of phone spots). Turn any combination on or off; it takes effect immediately and is saved like the other filters. Each switch has a light: **green** = spots arrived in the last 10 minutes, **amber** = connected or listening but no spots yet, **red** = reconnecting or failed, **grey** = turned off in Station settings → Feeds. Hover for the details and the time of the last spot.
-- **DX cluster spots**: most come from people, whose location DX Hunter doesn't know, so by default they skip your receiver filters (picked skimmers, distance, region). Otherwise almost none would show. Spots a cluster relays from RBN skimmers are placed using the RBN node list and filtered like any other. *Filters → Show DX cluster spots from people whose location isn't known* turns this off.
+- **DX cluster spots and where the spotter is**: a cluster spot doesn't say where the person who posted it is, so DX Hunter finds out. That way your region and distance filters work for cluster spots too, and a spot posted from Arkansas doesn't show when you've picked Michigan and Ohio.
+  - **US spotters** are looked up on [callook.info](https://callook.info), a free service built on public FCC licence data. Only the spotter's callsign is sent. Each callsign is looked up once and remembered for 30 days.
+  - **Being gentle with Callook:** it only looks up spotters of spots that already pass your band, mode and needed-DXCC filters. It makes at most one lookup a second and 300 a day, and pauses for an hour if Callook refuses or fails.
+  - **Canadian spotters** are placed from their prefix (VE3 = Ontario), with no lookup.
+  - **Cluster-relayed skimmer spots** are placed from the RBN node list.
+  - **Spotters that can't be placed** (portable or mobile calls, other countries, not looked up yet) are shown by default. *Filters → Show DX cluster spots from people whose location isn't known* hides them instead.
+  - The DX cluster card shows how many spotters are located. *Station settings → Look up where US DX cluster spotters are* turns lookups off.
 - **One row per station**: when several sources hear the same station on the same band and mode, the Source column lists all of them (e.g. "DX cluster + RBN").
 - **Is anything missing?** The source cards under the table show, for each source, how many spots arrived recently, how many are shown, how many are the same station already shown from another source, and why the rest are hidden (e.g. "21 entity worked on some band or mode"). Hover over a Heard by switch for the same counts.
 - **Bands**: click a band to hide or show it. The Filters tab has the same settings plus modes, SNR, receiver geography and more.
