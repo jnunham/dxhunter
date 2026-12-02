@@ -149,13 +149,13 @@ class Locator:
         try:
             grid = await asyncio.to_thread(self.lookup, call)
         except urllib.error.HTTPError as exc:
-            if exc.code == 404:  # no such licence
-                grid = ""
-            else:
-                self.pending.insert(0, call)
-                self.paused_until = now + PAUSE
-                self.state = "Paused: HTTP " + str(exc.code)
-                return
+            # Callook answers an unknown callsign with status INVALID, not an
+            # HTTP error, so any HTTP error (even 404) means "try later":
+            # never record it as "no such licence".
+            self.pending.insert(0, call)
+            self.paused_until = now + PAUSE
+            self.state = "Paused: HTTP " + str(exc.code)
+            return
         except (urllib.error.URLError, OSError, ValueError) as exc:
             # Refused (429), server trouble or no network: back off.
             self.pending.insert(0, call)

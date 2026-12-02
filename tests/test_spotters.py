@@ -57,12 +57,17 @@ class Lookups(unittest.TestCase):
         self.assertIn("Paused", loc.state)
 
     def test_not_found_is_remembered_and_daily_cap(self):
-        def missing(call):
-            raise urllib.error.HTTPError("u", 404, "Not Found", {}, io.BytesIO())
-        loc = self.make(missing)
+        loc = self.make(lambda c: spotters.from_callook(callook("INVALID")))
         loc.want("K1ZZZ")
         asyncio.run(loc.step())
-        self.assertEqual(loc.known["K1ZZZ"]["grid"], "")
+        self.assertEqual(loc.known["K1ZZZ"]["grid"], "")  # INVALID: remembered as a miss
+        def gone(call):
+            raise urllib.error.HTTPError("u", 404, "Not Found", {}, io.BytesIO())
+        loc404 = self.make(gone)
+        loc404.want("K1YYY")
+        asyncio.run(loc404.step())
+        self.assertNotIn("K1YYY", loc404.known)  # HTTP 404: retried later, not a miss
+        self.assertEqual(loc404.pending, ["K1YYY"])
         loc2 = self.make(lambda c: "EM35aa")
         loc2.today, loc2.day = spotters.DAILY_CAP, "2027-01-15"
         loc2.want("KZ5J")
