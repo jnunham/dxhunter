@@ -644,3 +644,13 @@ code {
   color: var(--muted);
   font-size: 13px;
 }
+
+.updline {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+#checkupd {
+  padding: 4px 10px;
+  font-size: 12px;
+}
