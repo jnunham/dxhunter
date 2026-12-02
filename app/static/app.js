@@ -581,6 +581,18 @@ function paintUpdate() {
       ? "Update failed"
       : "Update available";
   b.title = failed ? upd.error || "" : "";
+  $("version").textContent = upd.current ? "· version " + upd.current : "";
+  $("updmsg").textContent = upd.unavailable
+    ? "In-app updates aren't running yet: on the server run git pull && docker compose up -d --build once"
+    : busy
+      ? ""
+      : upd.behind > 0
+        ? "An update is available"
+        : upd.state === "error"
+          ? "Couldn't check: " + (upd.error || "unknown error")
+          : upd.checkedAt
+            ? "Up to date · checked " + new Date(upd.checkedAt).toLocaleTimeString()
+            : "";
 }
 async function updateStatus() {
   try {
@@ -646,6 +658,20 @@ function updateDialog() {
   go.focus();
 }
 function updates() {
+  $("checkupd").addEventListener("click", async () => {
+    const b = $("checkupd");
+    b.disabled = true;
+    b.textContent = "Checking…";
+    try {
+      upd = await api("update/check", "POST");
+    } catch (e) {
+      upd = { ...upd, state: "error", error: e.message };
+    }
+    paintUpdate();
+    b.disabled = false;
+    b.textContent = "Check for updates";
+    if (upd.behind > 0) updateDialog();
+  });
   $("update").addEventListener("click", () => {
     if (upd.state !== "updating") updateDialog();
   });
