@@ -276,6 +276,21 @@
             <button class="primary">Save station settings</button>
           </div>
         </form>
+        <h3>Updates</h3>
+        <div class="panel updates">
+          <p id="version"></p>
+          <p id="updmsg" class="hint"></p>
+          <details id="changes" hidden>
+            <summary>What's new</summary>
+            <ul></ul>
+          </details>
+          <div class="actions tight">
+            <button type="button" id="checkupd">Check for updates</button
+            ><button type="button" class="primary" id="updatenow" hidden>
+              Update now
+            </button>
+          </div>
+        </div>
       </section>
       <section id="inspect" hidden>
         <small>RECEPTION AUDIT</small>
@@ -314,12 +329,6 @@
         <pre id="raw"></pre>
       </section>
     </main>
-    <footer>
-      <span>DX Hunter <span id="version"></span></span>
-      <span class="updline"
-        ><span id="updmsg"></span
-        ><button type="button" id="checkupd">Check for updates</button></span
-      >
-    </footer>
+    <footer>DX Hunter <span>Station console</span></footer>
   </body>
 </html>
