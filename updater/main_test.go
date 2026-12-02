@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -165,5 +166,61 @@ func TestUnknownRunningVersion(t *testing.T) {
 	u.update(context.Background())
 	if s := u.status(); s.Behind != 0 || s.Note != "" {
 		t.Fatalf("after rebuild: %+v", s)
+	}
+}
+
+// git run with sudo in the folder leaves root-owned files; the updater
+// gives them back to the folder's owner so its git can write again.
+func TestFixOwnership(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root, like the updater container")
+	}
+	_, clone := repoPair(t)
+	u := newTest(clone, func() error { return nil })
+	if err := filepath.WalkDir(clone, func(p string, d os.DirEntry, err error) error {
+		return os.Lchown(p, 1000, 1000)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stray := filepath.Join(clone, ".git", "objects", "ab")
+	os.Mkdir(stray, 0o755) // made by "sudo git pull": owned by root
+	u.fixOwnership()
+	fi, _ := os.Stat(stray)
+	if st := fi.Sys().(*syscall.Stat_t); st.Uid != 1000 {
+		t.Fatalf("still owned by %d", st.Uid)
+	}
+}
+
+// The updater replaces itself only when an update changed updater/.
+func TestReplaceSelfOnlyWhenUpdaterChanged(t *testing.T) {
+	for _, path := range []string{"a.txt", "updater/main.go"} {
+		origin, clone := repoPair(t)
+		u := newTest(clone, func() error { return nil })
+		var docker []string
+		inner := u.run
+		u.run = func(ctx context.Context, owner bool, name string, args ...string) (string, error) {
+			if name == "docker" {
+				docker = append(docker, strings.Join(args, " "))
+				if args[0] == "inspect" {
+					return "/home/op/app", nil
+				}
+				return "", nil
+			}
+			return inner(ctx, owner, name, args...)
+		}
+		os.MkdirAll(filepath.Join(origin, "updater"), 0o755)
+		os.WriteFile(filepath.Join(origin, path), []byte("new"), 0o644)
+		sh(t, origin, "add", ".")
+		sh(t, origin, "commit", "-q", "-m", "change "+path)
+		u.update(context.Background())
+		replaced := false
+		for _, c := range docker {
+			if strings.Contains(c, "--force-recreate updater") && strings.Contains(c, "/home/op/app:/home/op/app") {
+				replaced = true
+			}
+		}
+		if replaced != (path == "updater/main.go") {
+			t.Fatalf("%s: replaced=%v, docker calls %v", path, replaced, docker)
+		}
 	}
 }

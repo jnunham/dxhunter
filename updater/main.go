@@ -18,10 +18,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -85,7 +87,10 @@ func main() {
 	// Root in the container (for the Docker socket) would leave root-owned
 	// files in your checkout; git runs as the checkout's owner instead, and
 	// is told the checkout is safe to use.
-	exec.Command("git", "config", "--global", "--add", "safe.directory", u.repo).Run()
+	// Same HOME as every later command (see exec), or git never reads it.
+	cfg := exec.Command("git", "config", "--global", "--add", "safe.directory", u.repo)
+	cfg.Env = append(os.Environ(), "HOME=/tmp")
+	cfg.Run()
 
 	go func() {
 		every, _ := time.ParseDuration(env("UPDATER_CHECK_EVERY", "1h"))
@@ -219,8 +224,9 @@ func (u *updater) check(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	err := func() error {
+		u.fixOwnership()
 		if _, err := u.git(ctx, "fetch", "--quiet", "origin", u.branch); err != nil {
-			return err
+			return explain(err)
 		}
 		cur, err := u.git(ctx, "rev-parse", "--short=10", "HEAD")
 		if err != nil {
@@ -293,6 +299,7 @@ func (u *updater) update(ctx context.Context) {
 	}
 
 	step("Checking your checkout")
+	u.fixOwnership()
 	if dirty, err := u.git(ctx, "status", "--porcelain", "--untracked-files=no"); err != nil {
 		fail("failed", err)
 		return
@@ -307,7 +314,7 @@ func (u *updater) update(ctx context.Context) {
 	}
 	step("Downloading the new version")
 	if _, err := u.git(ctx, "pull", "--ff-only", "--quiet", "origin", u.branch); err != nil {
-		fail("failed", err)
+		fail("failed", explain(err))
 		return
 	}
 	next, _ := u.git(ctx, "rev-parse", "--short=10", "HEAD")
@@ -331,6 +338,88 @@ func (u *updater) update(ctx context.Context) {
 	u.logf("updated to %s", next)
 	u.check(ctx)
 	u.set(func(s *Status) { s.State = "done" })
+	// If this update changed the updater itself, replace it too, so fixes
+	// to the updater don't need a command on the server.
+	if out, _ := u.git(ctx, "diff", "--name-only", prev, "HEAD", "--", "updater/"); strings.TrimSpace(out) != "" {
+		u.replaceSelf(ctx)
+	}
+}
+
+// fixOwnership gives files in the checkout back to its owner. Running
+// git with sudo in the folder (easy to do, since the docker commands need
+// sudo) leaves root-owned files in .git; git, which the updater runs as the
+// folder's owner, then can't write there ("unpack-objects failed").
+func (u *updater) fixOwnership() {
+	if os.Geteuid() != 0 {
+		return
+	}
+	fi, err := os.Stat(u.repo)
+	if err != nil {
+		return
+	}
+	owner, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || owner.Uid == 0 {
+		return // a root-owned folder: git runs as root and can write anywhere
+	}
+	fixed := 0
+	filepath.WalkDir(u.repo, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid != owner.Uid {
+			if os.Lchown(p, int(owner.Uid), int(owner.Gid)) == nil {
+				fixed++
+			}
+		}
+		return nil
+	})
+	if fixed > 0 {
+		u.logf("gave %d files in the %s folder back to its owner (git was probably run with sudo there)", fixed, u.app)
+	}
+}
+
+// explain adds a plain-language hint to git errors people actually hit.
+func explain(err error) error {
+	m := err.Error()
+	switch {
+	case strings.Contains(m, "unpack-objects failed"), strings.Contains(m, "Permission denied"),
+		strings.Contains(m, "insufficient permission"):
+		return fmt.Errorf("can't write to the folder's git data (files owned by another user?): %v", err)
+	case strings.Contains(m, "Could not resolve host"), strings.Contains(m, "unable to access"):
+		return fmt.Errorf("can't reach GitHub: %v", err)
+	}
+	return err
+}
+
+// replaceSelf rebuilds the updater's image and has a short-lived helper
+// container recreate the updater (a container can't recreate itself: it
+// would stop before starting its replacement). The helper mounts the
+// checkout at its path on the host, so compose resolves "." correctly.
+func (u *updater) replaceSelf(ctx context.Context) {
+	self, _ := os.Hostname() // Docker sets it to the container ID
+	host, err := u.run(ctx, false, "docker", "inspect", "--format",
+		`{{range .Mounts}}{{if eq .Destination "`+u.repo+`"}}{{.Source}}{{end}}{{end}}`, self)
+	image, err2 := u.run(ctx, false, "docker", "inspect", "--format", "{{.Config.Image}}", self)
+	if err != nil || err2 != nil || strings.TrimSpace(host) == "" || strings.TrimSpace(image) == "" {
+		u.logf("updater changed, but couldn't find how it was started; restart it with: docker compose up -d --build updater")
+		return
+	}
+	host, image = strings.TrimSpace(host), strings.TrimSpace(image)
+	if out, err := u.run(ctx, false, "docker", "compose", "-p", u.project, "build", "updater"); err != nil {
+		u.logf("rebuilding the updater failed: %v: %s", err, lastLine(out))
+		return
+	}
+	u.logf("updater changed in this update; replacing it")
+	if out, err := u.run(ctx, false, "docker", "run", "-d", "--rm",
+		"-v", "/var/run/docker.sock:/var/run/docker.sock", "-v", host+":"+host, "-w", host,
+		"--entrypoint", "docker", image,
+		"compose", "-p", u.project, "up", "-d", "--no-deps", "--force-recreate", "updater"); err != nil {
+		u.logf("replacing the updater failed: %v: %s", err, lastLine(out))
+	}
 }
 
 // runningRevision reads the commit stamped on the running container's image
