@@ -282,6 +282,7 @@ async def dashboard(s=Depends(admin)):
         stats=stats,
         counts=counts,
         by_source=source_summary(audit, s.filters),
+        spotter_lookups=s.locator.summary(),
         retained=len(s.spots),
         dropped=s.drops,
         sources={

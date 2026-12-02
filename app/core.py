@@ -159,6 +159,8 @@ def receiver_grid(spot, config):
     rx = config["receivers"].get(spot["spotter"], {})
     if not rx and spot["source"] in ("RBN", "Cluster"):
         rx = config.get("nodes", {}).get(spot["spotter"], {})
+    if not rx and spot["source"] == "Cluster":
+        rx = {"grid": config.get("spotters", {}).get(spot["spotter"], "")}
     return spot.get("grid") or rx.get("grid", "")
 
 
@@ -171,6 +173,9 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
         if not rx and s["source"] in ("RBN", "Cluster"):
             # A cluster relays RBN skimmer spots too: place those skimmers.
             rx = config.get("nodes", {}).get(s["spotter"], {})
+        if not rx and s["source"] == "Cluster" and config.get("spotters", {}).get(s["spotter"]):
+            # A person spotting on the cluster, located from their callsign.
+            rx = {"grid": config["spotters"][s["spotter"]]}
         grid = s.get("grid") or rx.get("grid", "")
         point = center(grid)
         # A mobile receiver's old region must not follow it to a different grid.

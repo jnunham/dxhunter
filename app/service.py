@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 
 from cryptography.fernet import Fernet
 
-from . import bootstrap, feeds, logbook, modes, odds, reference, wavelog
+from . import bootstrap, feeds, logbook, modes, odds, reference, spotters, wavelog
 from .config import Filters, Station
 from .core import SOURCES, Catalog, evaluate
 from .feeds import Receiver, listen_cluster
@@ -23,6 +23,25 @@ ASSETS = Path(__file__).parent
 def log(event, **fields):
     print(json.dumps(dict(timestamp=time.time(), event=event, **fields)), flush=True)
 
+
+# Reasons a spot is hidden that its spotter's location can't change: no
+# point looking those spotters up.
+UNRELATED = {
+    "Spot expired",
+    "Source disabled",
+    "Band disabled",
+    "Mode disabled",
+    "SNR below threshold or missing",
+    "LoTW activity unverified",
+    "Spotter blocked",
+    "Entity worked on some band or mode",
+    "Entity confirmed on some band or mode",
+    "Spot is not digital",
+    "Digital DXCC confirmed",
+    "DXCC confirmed on this band",
+    "Awaiting complete logbook",
+    "DXCC unresolved",
+}
 
 class Service:
     def __init__(self, data, legacy_secrets=None):
@@ -51,6 +70,9 @@ class Service:
         self.base = self.db.get("snapshot")
         self.live = self.db.get("live_qsos", [])
         self.snapshot = logbook.merge(self.base, self.live)
+        self.locator = spotters.Locator(
+            self.db, lambda: self.cfg.get("locate_spotters", True)
+        )
         self.sync_state = self.db.get("sync_state", "Waiting for API key")
         entities = json.loads((ASSETS / "entities.json").read_text())
         with (ASSETS / "cty.csv").open(encoding="utf-8") as f:
@@ -163,6 +185,7 @@ class Service:
         cfg = {
             **self.cfg,
             "nodes": self.nodes if now - self.db.get("nodes_time", 0) < 86400 else {},
+            "spotters": self.locator.grids(),
         }
         awards = self.snapshot["awards"] if self.snapshot else None
         result = evaluate(
@@ -174,6 +197,15 @@ class Service:
             self.lotw,
             now,
         )
+        # Spotters of cluster spots that otherwise qualify but can't be placed
+        # yet: find out where they are (the next refresh uses it).
+        for row in result[2]:
+            if (
+                row["source"] == "Cluster"
+                and row["location"] == "Unknown"
+                and not any(r in UNRELATED for r in row["reasons"])
+            ):
+                self.locator.want(row["spotter"])
         index = odds.build_index(reversed(self.spots), cfg, self.catalog, now)
         for row in result[0][:250]:
             row["chance"] = odds.chance(row, index, self.catalog, now)
@@ -382,6 +414,7 @@ class Service:
             self.sync_loop(),
             self.udp(),
             self.refresh("lotw", 604800, reference.lotw_users),
+            self.locator.run(),
             self.refresh("nodes", 3600, lambda: reference.nodes(self.countries)),
         ]
         tasks.extend(
