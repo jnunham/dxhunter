@@ -1,5 +1,6 @@
 import asyncio
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -11,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
-from . import geo, wavelog
+from . import geo, updates, wavelog
 from .config import Filters, Preset, Setup, Station, StationUpdate, WavelogTest
 from .core import BANDS, PROFILES, SOURCES, center, distance
 from .feeds import CLUSTERS
@@ -50,13 +51,35 @@ app = FastAPI(
 )
 basic = HTTPBasic(auto_error=False)
 CHALLENGE = {"WWW-Authenticate": 'Basic realm="DX Hunter"'}
+# Brute-force guard: after 5 wrong logins from one address, it waits a
+# minute (doubling, up to an hour) before another try is even checked.
+FAILS = {}
+
+
+def login_ok(request, s, c):
+    ip = request.client.host if request.client else "?"
+    count, until = FAILS.get(ip, (0, 0))
+    if until > time.time():
+        raise HTTPException(429, "Too many wrong logins · try again later")
+    if c and s.check_login(c.username, c.password):
+        FAILS.pop(ip, None)
+        return True
+    if c:
+        count += 1
+        if len(FAILS) > 1000:
+            FAILS.clear()
+        FAILS[ip] = (
+            count,
+            time.time() + min(3600, 60 * 2 ** (count - 5)) if count >= 5 else 0,
+        )
+    return False
 
 
 async def admin(request: Request, c: HTTPBasicCredentials | None = Depends(basic)):
     s = request.app.state.svc
     if not s.has_login:
         raise HTTPException(409, "Setup required · open /setup")
-    if not c or not s.check_login(c.username, c.password):
+    if not login_ok(request, s, c):
         raise HTTPException(401, "Station login required", headers=CHALLENGE)
     return s
 
@@ -66,7 +89,7 @@ async def setup_access(
 ):
     """Open until the first login exists, then the normal login applies."""
     s = request.app.state.svc
-    if s.has_login and (not c or not s.check_login(c.username, c.password)):
+    if s.has_login and not login_ok(request, s, c):
         raise HTTPException(401, "Station login required", headers=CHALLENGE)
     return s
 
@@ -82,6 +105,7 @@ async def protect(request, call_next):
     response.headers.update(
         {
             "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -247,6 +271,24 @@ async def dashboard(s=Depends(admin)):
         profile=s.filters["profile"],
         call=s.cfg["call"],
     )
+
+
+# ---- in-app updates (relayed to the updater container) ----------------------
+
+
+@app.get("/api/update/status")
+async def update_status(s=Depends(admin)):
+    return await asyncio.to_thread(updates.call, "GET", "/status")
+
+
+@app.post("/api/update/check")
+async def update_check(s=Depends(admin)):
+    return await asyncio.to_thread(updates.call, "POST", "/check", 150)
+
+
+@app.post("/api/update/start")
+async def update_start(s=Depends(admin)):
+    return await asyncio.to_thread(updates.call, "POST", "/update")
 
 
 @app.get("/api/inspect")

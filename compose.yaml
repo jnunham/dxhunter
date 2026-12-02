@@ -3,6 +3,7 @@
 #   DXH_WEB_PORT=8096     host port for the web console
 #   DXH_WSJTX_PORT=2237   host UDP port WSJT-X sends to
 #   DXH_TLS=on            "off" if a reverse proxy provides HTTPS
+#   DXH_TLS_NAMES=192.168.1.50  this machine's address, so the certificate matches it
 name: dxhunter
 services:
   hunter:
@@ -16,9 +17,12 @@ services:
     environment:
       DXH_TLS: ${DXH_TLS:-on}
       DXH_TLS_NAMES: ${DXH_TLS_NAMES:-}
+      DXH_UPDATER_URL: ${DXH_UPDATER_URL:-http://updater:9300}
+      DXH_UPDATER_TOKEN_FILE: /run/updater/token
       TZ: ${TZ:-UTC}
     volumes:
       - dxhunter-data:/data
+      - updater-token:/run/updater:ro
     read_only: true
     tmpfs:
       - /tmp:size=16m
@@ -31,5 +35,40 @@ services:
         max-size: "5m"
         max-file: "3"
 
+  # In-app updates: "Update available" in the header → Update now. This
+  # container pulls the latest code into this folder, rebuilds and restarts
+  # DX Hunter, and rolls back if the new version fails its health check.
+  # It needs the Docker socket, so it is never exposed to your network: DX
+  # Hunter reaches it on Docker's internal network (or, with host
+  # networking, on this machine's loopback address only), with a token the
+  # two share. Don't want in-app updates? Delete this service and the two
+  # DXH_UPDATER_ lines above, and use ./upgrade.sh instead.
+  updater:
+    build:
+      context: .
+      dockerfile: updater/Dockerfile
+    image: dxhunter-updater:local
+    restart: unless-stopped
+    init: true
+    environment:
+      COMPOSE_PROJECT_NAME: dxhunter
+      UPDATER_SERVICE: hunter
+      UPDATER_APP_NAME: DX Hunter
+      UPDATER_BRANCH: main
+      UPDATER_CHECK_EVERY: 1h
+    ports:
+      - "127.0.0.1:${DXH_UPDATER_PORT:-9301}:9300/tcp"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/repo
+      - updater-token:/run/updater
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "2"
+
 volumes:
   dxhunter-data:
+  updater-token:

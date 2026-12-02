@@ -50,6 +50,23 @@ Then in the wizard (or Station settings) choose **Multicast group** and enter th
 
 Optionally restrict DX Hunter to one sender with **Only accept WSJT-X from IPv4**; left blank, any WSJT-X reporting your callsign is accepted. The wizard's *Spot sources* step shows which addresses it is currently receiving from.
 
+## Live opportunities: who heard it, which bands, and your chances
+
+Above the table:
+
+- **Heard by** switches between **My WSJT-X** (only stations your own radio decoded), **RBN** (only Reverse Beacon Network skimmers) and **Both** (every source, including your DX cluster). It takes effect immediately and is saved like the other filters.
+- **Bands**: click a band to hide or show it. The Filters tab has the same settings plus modes, SNR, receiver geography and more.
+- **Sort** by newest spot or by best chance.
+
+The **Chance** column estimates how likely you are to work each station from your QTH right now. It looks at spots on the same band over the last 20 minutes:
+
+1. **You decoded it yourself** (WSJT-X): the strongest evidence; a better decode scores higher.
+2. **Skimmers within 800 km (about 500 miles) of you hear it**, weighted by how strongly. Skimmers have better antennas than most stations, so a barely-heard signal counts for less.
+3. **Your own signal was heard near it**: an RBN skimmer within 2,500 km of the DX's country spotted your call (when you call CQ on CW or FT8). If 1 or 2 is also true, the path is confirmed both ways and it scores higher.
+4. **Other stations from the same country are getting through** to skimmers near you, even if this one hasn't been heard there yet.
+
+That gives **Good** (65+), **Fair** (35–64), **Low** or **No data** (nothing heard on that path). Hover over a value to see the reasons. It can't see pile-ups, the DX's antenna or whether they're listening split, so treat it as "worth calling now", not a guarantee. It needs your grid square in Station settings.
+
 ## What the counts mean
 
 | Profile | A spot qualifies when |
@@ -108,7 +125,7 @@ All commands run from the DX Hunter folder (`cd ~/dxhunter`). They use `sudo` au
 | Logs | `docker compose logs --tail=100 hunter` |
 | Back up | `bash backup.sh` → `backups/dxhunter-<time>.tar.gz` |
 | Restore | `bash restore.sh backups/dxhunter-<time>.tar.gz` |
-| Upgrade | `bash upgrade.sh` |
+| Upgrade | **Update available** in the header (see below), or `bash upgrade.sh` |
 | Forgot password | `docker compose exec hunter python -m app.reset --password && docker compose restart hunter`, then open the page to run setup again |
 | Stop / start | `docker compose stop` / `docker compose up -d` |
 
@@ -116,7 +133,11 @@ All commands run from the DX Hunter folder (`cd ~/dxhunter`). They use `sudo` au
 
 **Backup** takes a consistent online copy of the database plus the secrets folder. The archive contains the encryption key for your Wavelog API key — store it privately. **Restore** makes a safety backup of the current data first, then replaces it. On a new machine: clone the repository, `bash install.sh`, copy your archive over, and `bash restore.sh <archive>`.
 
-**Upgrade** does `git pull`, takes a backup, rebuilds and restarts. If the new version fails its health check it rolls back to the previous commit and restarts that. Settings saved by earlier single-station releases (including the old fixed WA9PIE-2 source) are migrated automatically.
+**In-app updates.** When a new version is pushed to GitHub, **Update available** appears in the header (checked hourly). Click it, then **Update now**: the button shows progress, DX Hunter restarts in about a minute and the page reloads by itself. The list of changes is under *What's new* if you want it. The small `updater` container in `compose.yaml` does this: it pulls the new code, rebuilds and restarts DX Hunter, and puts the previous version back if the new one fails its health check. It needs the Docker socket, so it is never on your network: DX Hunter reaches it on Docker's internal network (or this machine's loopback address with host networking) using a shared token. It won't touch the folder if you've edited files by hand. The first time, run `git pull && docker compose up -d --build` once to start the updater; after that it's all in the browser.
+
+**Security.** DX Hunter serves HTTPS only, with a certificate it creates (your password and Wavelog key are encrypted on your network). Every page and API call needs the login from the setup wizard. After 5 wrong logins from one address, that address waits a minute (doubling up to an hour) before trying again. Changes must come from DX Hunter's own page, and the pages forbid scripts and framing from anywhere else. Station settings warn if your Wavelog address is plain `http://`, because the API key would then cross your network unencrypted. Your stored Wavelog key is encrypted at rest.
+
+**Upgrade** (`bash upgrade.sh`, the command-line alternative) does `git pull`, takes a backup, rebuilds and restarts. If the new version fails its health check it rolls back to the previous commit and restarts that. Settings saved by earlier single-station releases (including the old fixed WA9PIE-2 source) are migrated automatically.
 
 **Optional settings.** You never need these, but a `.env` file next to `compose.yaml` can hold `DXH_WEB_PORT`, `DXH_WSJTX_PORT` (written by `install.sh` if you picked other ports), `DXH_TLS=off` when a reverse proxy already provides HTTPS, and `DXH_TLS_NAMES` (extra names/IPs for the generated certificate). Run `docker compose up -d` after changing it.
 

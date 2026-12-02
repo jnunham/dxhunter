@@ -1,4 +1,7 @@
 :root {
+  --good: #8ce2bc;
+  --fair: #edc286;
+  --low: #e89a8f;
   color-scheme: dark;
   --bg: #0d1516;
   --panel: #152022;
@@ -519,4 +522,125 @@ code {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* Dashboard quick controls */
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  align-items: center;
+  margin: 0 0 12px;
+}
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.seg > span,
+.sort {
+  color: var(--muted);
+  font-size: 13px;
+  margin-right: 4px;
+}
+.sort {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.seg button {
+  padding: 5px 11px;
+  font-size: 13px;
+}
+.seg button.on {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: #0d1516;
+  font-weight: 700;
+}
+.chance {
+  display: inline-block;
+  min-width: 58px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  cursor: help;
+}
+.chance.Good {
+  background: var(--good);
+  border-color: var(--good);
+  color: #0d1516;
+}
+.chance.Fair {
+  border-color: var(--fair);
+  color: var(--fair);
+}
+.chance.Low {
+  border-color: var(--low);
+  color: var(--low);
+}
+.warn {
+  color: var(--amber);
+  margin: 0;
+  font-size: 13px;
+}
+.wide {
+  grid-column: 1 / -1;
+}
+/* Update chip and dialog */
+.update {
+  margin-left: auto;
+  background: var(--mint);
+  border-color: var(--mint);
+  color: #0d1516;
+  font-weight: 700;
+}
+.update.busy {
+  background: transparent;
+  color: var(--mint);
+  cursor: default;
+}
+.update + time {
+  margin-left: 0;
+}
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 55%);
+  display: grid;
+  place-items: center;
+  z-index: 10;
+}
+.modal > div {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 22px 24px;
+  width: min(30rem, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.modal h2 {
+  margin: 0;
+}
+.modal p {
+  margin: 0;
+  color: var(--muted);
+}
+.modal .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.modal ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
 }
