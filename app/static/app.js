@@ -223,10 +223,8 @@ function tr(values) {
   return row;
 }
 function chancePill(c) {
-  const pill = el(
-    "span",
-    !c ? "—" : c.score == null ? c.label : c.label + " " + c.score,
-  );
+  // Label only: a number here could be mistaken for a signal report.
+  const pill = el("span", c ? c.label : "—");
   pill.className = "chance " + (c?.score == null ? "" : c.label);
   if (c) pill.title = c.reasons.join("\n");
   return pill;
