@@ -7,7 +7,11 @@
 name: dxhunter
 services:
   hunter:
-    build: .
+    build:
+      context: .
+      # Stamped on the image so the updater knows which version is running.
+      args:
+        APP_REVISION: ${APP_REVISION:-}
     image: dxhunter:local
     restart: unless-stopped
     init: true

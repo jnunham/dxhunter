@@ -13,12 +13,17 @@ import (
 )
 
 func sh(t *testing.T, dir string, args ...string) string {
-	t.Helper()
+	if t != nil {
+		t.Helper()
+	}
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@x", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@x")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
+		if t == nil {
+			panic(string(out))
+		}
 		t.Fatalf("git %v: %v %s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
@@ -45,11 +50,19 @@ func commit(t *testing.T, dir, msg string) {
 func newTest(clone string, compose func() error) *updater {
 	u := &updater{repo: clone, branch: "main", service: "qthclock", project: "qthclock", token: "tok", st: Status{State: "idle"}}
 	u.run = func(ctx context.Context, owner bool, name string, args ...string) (string, error) {
-		if name == "docker" {
-			return "built", compose()
+		if name == "env" && len(args) > 1 && args[1] == "docker" {
+			// The rebuild: remember which commit it stamped on the image.
+			if err := compose(); err != nil {
+				return "failed", err
+			}
+			u.built = strings.TrimPrefix(args[0], "APP_REVISION=")
+			return "built", nil
 		}
 		return u.exec(ctx, owner, name, args...)
 	}
+	// Running = the last build; at first the checkout's commit.
+	u.built = sh(nil, clone, "rev-parse", "HEAD")
+	u.running = func(context.Context) string { return u.built }
 	return u
 }
 
@@ -120,5 +133,37 @@ func TestTokenRequired(t *testing.T) {
 		if w.Code != tc.code {
 			t.Errorf("%q: got %d want %d", tc.hdr, w.Code, tc.code)
 		}
+	}
+}
+
+// The folder was pulled by hand but the app wasn't rebuilt: the checkout
+// matches GitHub, yet an update is still due.
+func TestPulledButNotRebuilt(t *testing.T) {
+	origin, clone := repoPair(t)
+	u := newTest(clone, func() error { return nil })
+	commit(t, origin, "New feature")
+	sh(t, clone, "pull", "-q", "--ff-only")
+	u.check(context.Background())
+	if s := u.status(); s.Behind != 1 || len(s.Changes) != 1 || s.Changes[0].Subject != "New feature" {
+		t.Fatalf("pulled, not rebuilt: %+v", s)
+	}
+	u.update(context.Background())
+	if s := u.status(); s.State != "done" || s.Behind != 0 {
+		t.Fatalf("after rebuild: %+v", s)
+	}
+}
+
+// Built by hand (no revision label): offer one rebuild, with a note.
+func TestUnknownRunningVersion(t *testing.T) {
+	_, clone := repoPair(t)
+	u := newTest(clone, func() error { return nil })
+	u.built = ""
+	u.check(context.Background())
+	if s := u.status(); s.Behind != 1 || s.Note == "" {
+		t.Fatalf("unknown running version: %+v", s)
+	}
+	u.update(context.Background())
+	if s := u.status(); s.Behind != 0 || s.Note != "" {
+		t.Fatalf("after rebuild: %+v", s)
 	}
 }

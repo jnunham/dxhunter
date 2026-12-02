@@ -44,7 +44,10 @@ type Status struct {
 	Step      string   `json:"step,omitempty"`
 	Error     string   `json:"error,omitempty"`
 	CheckedAt int64    `json:"checkedAt"`
-	Log       []string `json:"log,omitempty"`
+	// Note explains an update offered for a reason other than new commits,
+	// e.g. the running version was built by hand and can't be identified.
+	Note string   `json:"note,omitempty"`
+	Log  []string `json:"log,omitempty"`
 }
 
 type updater struct {
@@ -52,6 +55,11 @@ type updater struct {
 	app                            string // name shown in messages
 	token                          string
 	run                            func(ctx context.Context, asRepoOwner bool, name string, args ...string) (string, error)
+	// running returns the commit the app's running container was built
+	// from ("" if unknown). It is what counts, not the checkout: the folder
+	// can be pulled without the app being rebuilt.
+	running func(ctx context.Context) string
+	built   string // tests only
 
 	mu  sync.Mutex
 	st  Status
@@ -68,6 +76,7 @@ func main() {
 		st:      Status{State: "idle"},
 	}
 	u.run = u.exec
+	u.running = u.runningRevision
 	tok, err := writeToken(env("UPDATER_TOKEN_FILE", "/run/updater/token"))
 	if err != nil {
 		log.Fatalf("updater: token: %v", err)
@@ -221,7 +230,17 @@ func (u *updater) check(ctx context.Context) {
 		if err != nil {
 			return err
 		}
-		out, err := u.git(ctx, "log", "--no-merges", "--format=%h%x09%cr%x09%s", "-n", "30", "HEAD..origin/"+u.branch)
+		// Compare what is actually running, when it can be identified.
+		base, note := "HEAD", ""
+		if rev := u.running(ctx); rev != "" {
+			if _, err := u.git(ctx, "cat-file", "-e", rev+"^{commit}"); err == nil {
+				base = rev
+				cur = rev[:min(10, len(rev))]
+			}
+		} else {
+			note = "The running " + u.app + " wasn't built by the updater, so it can't tell which version it is. Updating rebuilds it from the latest code."
+		}
+		out, err := u.git(ctx, "log", "--no-merges", "--format=%h%x09%cr%x09%s", "-n", "30", base+"..origin/"+u.branch)
 		if err != nil {
 			return err
 		}
@@ -231,11 +250,16 @@ func (u *updater) check(ctx context.Context) {
 				changes = append(changes, change{SHA: p[0], When: p[1], Subject: p[2]})
 			}
 		}
-		n, _ := u.git(ctx, "rev-list", "--count", "HEAD..origin/"+u.branch)
+		n, _ := u.git(ctx, "rev-list", "--count", base+"..origin/"+u.branch)
 		behind := 0
 		fmt.Sscan(n, &behind)
+		if note != "" && behind == 0 {
+			behind = 1 // offer the rebuild that will identify it
+		} else if note != "" {
+			note = ""
+		}
 		u.set(func(s *Status) {
-			s.Current, s.Latest, s.Behind, s.Changes = cur, latest, behind, changes
+			s.Current, s.Latest, s.Behind, s.Changes, s.Note = cur, latest, behind, changes, note
 			s.CheckedAt = time.Now().UnixMilli()
 			if s.State == "error" {
 				s.State, s.Error = "idle", ""
@@ -309,8 +333,29 @@ func (u *updater) update(ctx context.Context) {
 	u.set(func(s *Status) { s.State = "done" })
 }
 
+// runningRevision reads the commit stamped on the running container's image
+// (the org.opencontainers.image.revision label, set by compose below).
+func (u *updater) runningRevision(ctx context.Context) string {
+	id, err := u.run(ctx, false, "docker", "compose", "-p", u.project, "ps", "-q", u.service)
+	if err != nil || id == "" {
+		return ""
+	}
+	id = strings.Fields(id)[0]
+	rev, err := u.run(ctx, false, "docker", "inspect", "--format",
+		`{{index .Config.Labels "org.opencontainers.image.revision"}}`, id)
+	if err != nil || len(strings.TrimSpace(rev)) < 7 {
+		return ""
+	}
+	return strings.TrimSpace(rev)
+}
+
 func (u *updater) compose(ctx context.Context) error {
-	out, err := u.run(ctx, false, "docker", "compose", "-p", u.project, "up", "-d", "--build",
+	rev, err := u.git(ctx, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	// APP_REVISION goes into the image's revision label (see compose.yaml).
+	out, err := u.run(ctx, false, "env", "APP_REVISION="+rev, "docker", "compose", "-p", u.project, "up", "-d", "--build",
 		"--no-deps", "--wait", "--wait-timeout", "180", u.service)
 	for _, l := range strings.Split(out, "\n") {
 		if l = strings.TrimSpace(l); l != "" {

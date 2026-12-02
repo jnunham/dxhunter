@@ -14,3 +14,6 @@ EXPOSE 8096/tcp 2237/udp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["python", "-m", "app.healthcheck"]
 CMD ["python", "-m", "app.run"]
+# Which commit this image was built from (set by the updater).
+ARG APP_REVISION=""
+LABEL org.opencontainers.image.revision=$APP_REVISION
