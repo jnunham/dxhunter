@@ -65,7 +65,7 @@ The **Chance** column estimates how likely you are to work each station from you
 3. **Your own signal was heard near it**: an RBN skimmer within 2,500 km of the DX's country spotted your call (when you call CQ on CW or FT8). If 1 or 2 is also true, the path is confirmed both ways and it scores higher.
 4. **Other stations from the same country are getting through** to skimmers near you, even if this one hasn't been heard there yet.
 
-That gives **Good** (65+), **Fair** (35–64), **Low** or **No data** (nothing heard on that path). Hover over a value to see the reasons. It can't see pile-ups, the DX's antenna or whether they're listening split, so treat it as "worth calling now", not a guarantee. It needs your grid square in Station settings.
+That gives **Good**, **Fair**, **Low** or **No data** (nothing heard on that path). No number is shown, so it can't be mistaken for a signal report. Hover over a value to see the reasons. It can't see pile-ups, the DX's antenna or whether they're listening split, so treat it as "worth calling now", not a guarantee. It needs your grid square in Station settings.
 
 ## What the counts mean
 
