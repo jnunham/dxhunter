@@ -742,7 +742,7 @@ function updateMessage(busy, failed) {
   if (busy) return "Updating: " + (upd.step || "starting") + " · DX Hunter restarts by itself.";
   if (failed)
     return "The last update didn't work: " + (upd.error || "") + " DX Hunter is still on the previous version.";
-  if (upd.behind > 0) return "An update is available.";
+  if (upd.behind > 0) return upd.note || "An update is available.";
   if (upd.state === "error") return "Couldn't check: " + (upd.error || "unknown error");
   if (upd.checkedAt) return "Up to date · checked " + new Date(upd.checkedAt).toLocaleTimeString();
   return "";
@@ -775,7 +775,8 @@ function updateDialog() {
       "p",
       failed
         ? (upd.error || "") + " DX Hunter is still running the previous version."
-        : "DX Hunter restarts for about a minute; your settings and logbook data are kept.",
+        : (upd.note ? upd.note + " " : "") +
+            "DX Hunter restarts for about a minute; your settings and logbook data are kept.",
     ),
   );
   if (upd.changes?.length) {
