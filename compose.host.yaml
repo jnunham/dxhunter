@@ -10,3 +10,6 @@ services:
       DXH_PORT: ${DXH_WEB_PORT:-8096}
       DXH_UDP_PORT: ${DXH_WSJTX_PORT:-2237}
       DXH_NETWORK: host
+      # On the host network DX Hunter can't resolve "updater"; the updater
+      # publishes its port on this machine's loopback address only.
+      DXH_UPDATER_URL: http://127.0.0.1:${DXH_UPDATER_PORT:-9301}

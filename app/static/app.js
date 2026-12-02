@@ -195,6 +195,13 @@ function setup() {
     ? "Stored · leave blank to keep"
     : "Enter read-only key";
   mark(s, "feeds", config.station.feeds);
+  const plain = () => {
+    const u = s.elements.url.value.trim().toLowerCase();
+    $("wlwarn").hidden =
+      !u.startsWith("http://") || /^http:\/\/(localhost|127\.|\[::1\])/.test(u);
+  };
+  s.elements.url.addEventListener("input", plain);
+  plain();
   for (const [call, v] of Object.entries(config.station.receivers))
     receiver(call, v);
   for (const [call, v] of Object.entries(config.station.overrides))
@@ -207,8 +214,86 @@ function card(name, value) {
 }
 function tr(values) {
   const row = el("tr");
-  values.forEach((v) => row.append(el("td", v ?? "—")));
+  values.forEach((v) => {
+    const td = el("td");
+    if (v instanceof Node) td.append(v);
+    else td.textContent = v ?? "—";
+    row.append(td);
+  });
   return row;
+}
+function chancePill(c) {
+  const pill = el(
+    "span",
+    !c ? "—" : c.score == null ? c.label : c.label + " " + c.score,
+  );
+  pill.className = "chance " + (c?.score == null ? "" : c.label);
+  if (c) pill.title = c.reasons.join("\n");
+  return pill;
+}
+
+// ---- quick controls: heard by, bands, sort ---------------------------------
+const HEARD = {
+  mine: () => ["WSJT-X"],
+  rbn: () => ["RBN"],
+  both: () => config.sources,
+};
+function sameSet(a, b) {
+  return a.length === b.length && a.every((x) => b.includes(x));
+}
+function paintQuick() {
+  const f = config.filters;
+  document.querySelectorAll("[data-heard]").forEach((b) => {
+    b.classList.toggle("on", sameSet(f.sources, HEARD[b.dataset.heard]()));
+  });
+  document.querySelectorAll("[data-band]").forEach((b) => {
+    b.classList.toggle("on", f.bands.includes(b.dataset.band));
+    b.setAttribute("aria-pressed", String(f.bands.includes(b.dataset.band)));
+  });
+}
+async function applyQuick(change) {
+  const next = { ...config.filters, ...change };
+  await api("filters", "PUT", next);
+  config.filters = next;
+  setFilters(next);
+  paintQuick();
+  previous = null;
+  await dashboard();
+}
+function setupQuick() {
+  const box = $("bandtoggles");
+  for (const band of config.bands.filter((b) => b !== "2m")) {
+    const b = el("button", band.replace("m", ""));
+    b.type = "button";
+    b.dataset.band = band;
+    b.title = band;
+    box.append(b);
+  }
+  document.querySelectorAll("[data-heard]").forEach((b) =>
+    b.addEventListener("click", () =>
+      applyQuick({ sources: HEARD[b.dataset.heard]() }).catch((e) =>
+        notice(e.message),
+      ),
+    ),
+  );
+  box.addEventListener("click", (e) => {
+    const band = e.target.dataset?.band;
+    if (!band) return;
+    const bands = config.filters.bands.includes(band)
+      ? config.filters.bands.filter((x) => x !== band)
+      : [...config.filters.bands, band];
+    applyQuick({ bands }).catch((err) => notice(err.message));
+  });
+  try {
+    $("sort").value = localStorage.getItem("dxh-sort") || "new";
+  } catch {}
+  $("sort").addEventListener("change", () => {
+    try {
+      localStorage.setItem("dxh-sort", $("sort").value);
+    } catch {}
+    dashboard().catch((e) => notice(e.message));
+  });
+  paintQuick();
 }
 function when(t) {
   return t ? new Date(t * 1000).toLocaleString() : "Never";
@@ -251,11 +336,18 @@ function draw(d) {
     d.visible +
     " opportunities" +
     (d.visible > 250 ? " · newest 250 shown" : "");
+  const rows =
+    $("sort").value === "chance"
+      ? [...d.spots].sort(
+          (a, b) => (b.chance?.score ?? -1) - (a.chance?.score ?? -1),
+        )
+      : d.spots;
   clear(
     "spots",
-    d.spots.map((s) =>
+    rows.map((s) =>
       tr([
         s.call,
+        chancePill(s.chance),
         s.entity,
         s.khz.toFixed(2),
         s.band,
@@ -351,7 +443,9 @@ document
   .querySelectorAll("[data-tab]")
   .forEach((b) => (b.onclick = () => show(b.dataset.tab)));
 on("filterform", "submit", async () => {
-  await api("filters", "PUT", filters());
+  config.filters = filters();
+  await api("filters", "PUT", config.filters);
+  paintQuick();
   previous = null;
   show("dashboard");
   await dashboard();
@@ -458,6 +552,8 @@ async function poll() {
   try {
     config = await api("settings");
     setup();
+    setupQuick();
+    updates();
     await poll();
     setInterval(poll, 5000);
   } catch (e) {
@@ -469,3 +565,92 @@ function clock() {
 }
 clock();
 setInterval(clock, 1000);
+
+// ---- in-app updates ----------------------------------------------------------
+// "Update available" in the header; one click on "Update now" runs it.
+// The updater container rebuilds DX Hunter and rolls back if it fails.
+let upd = { unavailable: true },
+  updTimer = 0;
+function paintUpdate() {
+  const b = $("update"),
+    busy = upd.state === "updating",
+    failed = upd.state === "failed" || upd.state === "rolled_back";
+  b.hidden = !!upd.unavailable || (!busy && !failed && !(upd.behind > 0));
+  b.classList.toggle("busy", busy);
+  b.textContent = busy
+    ? "Updating" + (upd.step ? ": " + upd.step : "…")
+    : failed
+      ? "Update failed"
+      : "Update available";
+  b.title = failed ? upd.error || "" : "";
+}
+async function updateStatus() {
+  try {
+    upd = await api("update/status");
+  } catch {
+    if (upd.state === "updating") upd.step = "Restarting…";
+  }
+  paintUpdate();
+  return upd;
+}
+function watchUpdate() {
+  clearInterval(updTimer);
+  updTimer = setInterval(async () => {
+    const s = await updateStatus();
+    if (s.state === "done") setTimeout(() => location.reload(), 1500);
+    if (s.state && s.state !== "updating") clearInterval(updTimer);
+  }, 2000);
+}
+function updateDialog() {
+  const failed = upd.state === "failed" || upd.state === "rolled_back";
+  const wrap = el("div"),
+    card = el("div");
+  wrap.className = "modal";
+  card.append(
+    el("h2", failed ? "Update didn't work" : "Update available"),
+    el(
+      "p",
+      failed
+        ? (upd.error || "") + " DX Hunter is still running the previous version."
+        : "DX Hunter restarts for about a minute; your settings and logbook data are kept.",
+    ),
+  );
+  if (upd.changes?.length) {
+    const more = el("details"),
+      list = el("ul");
+    more.append(el("summary", "What's new"), list);
+    upd.changes.forEach((c) => list.append(el("li", c.subject + " · " + c.when)));
+    card.append(more);
+  }
+  const actions = el("div"),
+    later = el("button", "Not now"),
+    go = el("button", failed ? "Try again" : "Update now");
+  actions.className = "actions";
+  go.className = "primary";
+  actions.append(later, go);
+  card.append(actions);
+  wrap.append(card);
+  document.body.append(wrap);
+  const close = () => wrap.remove();
+  later.onclick = close;
+  wrap.onclick = (e) => e.target === wrap && close();
+  wrap.onkeydown = (e) => e.key === "Escape" && close();
+  go.onclick = async () => {
+    close();
+    try {
+      upd = await api("update/start", "POST");
+    } catch (e) {
+      upd = { ...upd, state: "failed", error: e.message };
+    }
+    paintUpdate();
+    watchUpdate();
+  };
+  go.focus();
+}
+function updates() {
+  $("update").addEventListener("click", () => {
+    if (upd.state !== "updating") updateDialog();
+  });
+  updateStatus().then((s) => s.state === "updating" && watchUpdate());
+  setInterval(updateStatus, 10 * 60 * 1000);
+}

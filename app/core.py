@@ -86,10 +86,17 @@ class Catalog:
         self.exact, self.prefix = {}, {}
         iso = {r["entityCode"]: r.get("countryCode", "") for r in rows}
         self.country_by_primary_prefix = {}
+        # Entity centre (lat, lon east-positive); cty.csv gives longitude west-positive.
+        self.where = {}
         for row in prefixes:
             code = int(row[2])
             if code not in self.names:
                 continue
+            if code not in self.where:
+                try:
+                    self.where[code] = (float(row[6]), -float(row[7]))
+                except (IndexError, ValueError):
+                    pass
             if iso[code] and iso[code] != "ZZ":
                 self.country_by_primary_prefix[row[0].lstrip("*").upper()] = iso[code]
             for token in row[9].rstrip(";").split():
@@ -133,6 +140,19 @@ def award_reason(profile, entity, band, mode, awards):
     if profile == "Band-specific DXCC needed" and entry and band in entry["bands"]:
         return "DXCC confirmed on this band"
     return ""
+
+
+def band_of(khz):
+    return next((b for b, (lo, hi) in BANDS.items() if lo <= khz <= hi), "Unknown")
+
+
+def receiver_grid(spot, config):
+    """Where the receiving station is: its own reported grid, a verified
+    receiver from Station settings, or the RBN node list."""
+    rx = config["receivers"].get(spot["spotter"], {})
+    if not rx and spot["source"] == "RBN":
+        rx = config.get("nodes", {}).get(spot["spotter"], {})
+    return spot.get("grid") or rx.get("grid", "")
 
 
 def evaluate(spots, config, filters, awards, catalog, lotw, now):

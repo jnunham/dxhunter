@@ -14,6 +14,7 @@
         <span class="mark" aria-hidden="true">◉</span> DX Hunter
       </div>
       <div class="station"><i></i><span id="call"></span></div>
+      <button id="update" class="update" hidden>Update available</button>
       <time id="clock"></time>
     </header>
     <nav aria-label="Station console">
@@ -46,6 +47,23 @@
           </div>
           <button id="audio" aria-pressed="false">Enable audio</button>
         </div>
+        <div class="quick">
+          <div class="seg" id="heardby" role="group" aria-label="Heard by">
+            <span>Heard by</span
+            ><button type="button" data-heard="mine">My WSJT-X</button
+            ><button type="button" data-heard="rbn">RBN</button
+            ><button type="button" data-heard="both">Both</button>
+          </div>
+          <div class="seg" id="bandtoggles" role="group" aria-label="Bands">
+            <span>Bands</span>
+          </div>
+          <label class="sort"
+            >Sort<select id="sort">
+              <option value="new">Newest first</option>
+              <option value="chance">Best chance first</option>
+            </select></label
+          >
+        </div>
         <div class="panel">
           <div class="bar">
             <strong id="hunt">ATNO</strong><span id="result"></span>
@@ -55,6 +73,7 @@
               <thead>
                 <tr>
                   <th>Callsign</th>
+                  <th title="Chance of working it from your QTH now, from live spots. Hover a value for the reasons.">Chance</th>
                   <th>DXCC entity</th>
                   <th>kHz</th>
                   <th>Band</th>
@@ -171,6 +190,10 @@
                 name="url"
                 placeholder="http://192.0.2.10:8086"
             /></label
+            ><p class="warn wide" id="wlwarn" hidden>
+              This Wavelog address uses plain http://, so your API key crosses
+              the network unencrypted. Use https:// if your Wavelog supports it.
+            </p
             ><label
               >Wavelog read-only API key<input
                 name="key"

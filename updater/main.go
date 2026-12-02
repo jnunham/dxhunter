@@ -1,0 +1,324 @@
+// Command updater keeps a Docker Compose checkout of QTHClock (or DX Hunter)
+// up to date.
+//
+// It runs as its own small container next to QTHClock with the Docker socket
+// and the git checkout mounted. It does exactly one job, on request from
+// QTHClock: fast-forward the checkout to origin's branch, rebuild and restart
+// the qthclock service, wait for its health check, and roll back to the
+// previous commit if the new one doesn't come up healthy.
+//
+// It is reachable only on the Compose project's network (no published port)
+// and every request needs the token it writes to the shared token file.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type change struct {
+	SHA     string `json:"sha"`
+	Subject string `json:"subject"`
+	When    string `json:"when"`
+}
+
+// Status is what QTHClock shows in its "Update available" dialog.
+type Status struct {
+	Current   string   `json:"current"`
+	Latest    string   `json:"latest"`
+	Behind    int      `json:"behind"`
+	Changes   []change `json:"changes"`
+	State     string   `json:"state"` // idle | checking | updating | done | failed | rolled_back
+	Step      string   `json:"step,omitempty"`
+	Error     string   `json:"error,omitempty"`
+	CheckedAt int64    `json:"checkedAt"`
+	Log       []string `json:"log,omitempty"`
+}
+
+type updater struct {
+	repo, branch, service, project string
+	app                            string // name shown in messages
+	token                          string
+	run                            func(ctx context.Context, asRepoOwner bool, name string, args ...string) (string, error)
+
+	mu  sync.Mutex
+	st  Status
+	job sync.Mutex // one check or update at a time
+}
+
+func main() {
+	u := &updater{
+		repo:    env("UPDATER_REPO", "/repo"),
+		branch:  env("UPDATER_BRANCH", "main"),
+		service: env("UPDATER_SERVICE", "qthclock"),
+		project: env("COMPOSE_PROJECT_NAME", "qthclock"),
+		app:     env("UPDATER_APP_NAME", "QTHClock"),
+		st:      Status{State: "idle"},
+	}
+	u.run = u.exec
+	tok, err := writeToken(env("UPDATER_TOKEN_FILE", "/run/updater/token"))
+	if err != nil {
+		log.Fatalf("updater: token: %v", err)
+	}
+	u.token = tok
+	// Root in the container (for the Docker socket) would leave root-owned
+	// files in your checkout; git runs as the checkout's owner instead, and
+	// is told the checkout is safe to use.
+	exec.Command("git", "config", "--global", "--add", "safe.directory", u.repo).Run()
+
+	go func() {
+		every, _ := time.ParseDuration(env("UPDATER_CHECK_EVERY", "1h"))
+		for {
+			if u.job.TryLock() { // skip while an update is running
+				u.check(context.Background())
+				u.job.Unlock()
+			}
+			time.Sleep(max(every, 10*time.Minute))
+		}
+	}()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /status", u.auth(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, u.status()) }))
+	mux.HandleFunc("POST /check", u.auth(func(w http.ResponseWriter, r *http.Request) {
+		if u.job.TryLock() {
+			u.check(r.Context())
+			u.job.Unlock()
+		}
+		writeJSON(w, u.status())
+	}))
+	mux.HandleFunc("POST /update", u.auth(func(w http.ResponseWriter, r *http.Request) {
+		if !u.job.TryLock() {
+			http.Error(w, "an update or check is already running", http.StatusConflict)
+			return
+		}
+		u.set(func(s *Status) { s.State, s.Error, s.Step, s.Log = "updating", "", "Starting", nil })
+		go func() { defer u.job.Unlock(); u.update(context.Background()) }()
+		writeJSON(w, u.status())
+	}))
+	addr := env("UPDATER_LISTEN", ":9300")
+	log.Printf("updater: watching %s (%s) for service %q, listening on %s", u.repo, u.branch, u.service, addr)
+	log.Fatal(http.ListenAndServe(addr, mux))
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func writeToken(path string) (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(b)
+	if err := os.WriteFile(path, []byte(tok), 0o644); err != nil {
+		return "", err
+	}
+	return tok, nil
+}
+
+func (u *updater) auth(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(u.token)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		h(w, r)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func (u *updater) status() Status {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	s := u.st
+	s.Changes = append([]change(nil), u.st.Changes...)
+	s.Log = append([]string(nil), u.st.Log...)
+	return s
+}
+
+func (u *updater) set(f func(*Status)) {
+	u.mu.Lock()
+	f(&u.st)
+	u.mu.Unlock()
+}
+
+func (u *updater) logf(format string, a ...any) {
+	line := time.Now().UTC().Format("15:04:05 ") + fmt.Sprintf(format, a...)
+	log.Print("updater: " + line)
+	u.set(func(s *Status) {
+		s.Log = append(s.Log, line)
+		if len(s.Log) > 80 {
+			s.Log = s.Log[len(s.Log)-80:]
+		}
+	})
+}
+
+// exec runs a command in the checkout. git runs as the checkout's owner.
+func (u *updater) exec(ctx context.Context, asRepoOwner bool, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = u.repo
+	cmd.Env = append(os.Environ(), "HOME=/tmp", "GIT_TERMINAL_PROMPT=0")
+	if asRepoOwner {
+		if fi, err := os.Stat(u.repo); err == nil {
+			if st, ok := fi.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 && st.Uid != 0 {
+				cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: st.Uid, Gid: st.Gid}}
+			}
+		}
+	}
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func (u *updater) git(ctx context.Context, args ...string) (string, error) {
+	out, err := u.run(ctx, true, "git", args...)
+	if err != nil {
+		return out, fmt.Errorf("git %s: %v: %s", args[0], err, lastLine(out))
+	}
+	return out, nil
+}
+
+func lastLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.LastIndex(s, "\n"); i >= 0 {
+		return s[i+1:]
+	}
+	return s
+}
+
+// check fetches and compares the checkout with origin.
+func (u *updater) check(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	err := func() error {
+		if _, err := u.git(ctx, "fetch", "--quiet", "origin", u.branch); err != nil {
+			return err
+		}
+		cur, err := u.git(ctx, "rev-parse", "--short=10", "HEAD")
+		if err != nil {
+			return err
+		}
+		latest, err := u.git(ctx, "rev-parse", "--short=10", "origin/"+u.branch)
+		if err != nil {
+			return err
+		}
+		out, err := u.git(ctx, "log", "--no-merges", "--format=%h%x09%cr%x09%s", "-n", "30", "HEAD..origin/"+u.branch)
+		if err != nil {
+			return err
+		}
+		var changes []change
+		for _, l := range strings.Split(out, "\n") {
+			if p := strings.SplitN(l, "\t", 3); len(p) == 3 {
+				changes = append(changes, change{SHA: p[0], When: p[1], Subject: p[2]})
+			}
+		}
+		n, _ := u.git(ctx, "rev-list", "--count", "HEAD..origin/"+u.branch)
+		behind := 0
+		fmt.Sscan(n, &behind)
+		u.set(func(s *Status) {
+			s.Current, s.Latest, s.Behind, s.Changes = cur, latest, behind, changes
+			s.CheckedAt = time.Now().UnixMilli()
+			if s.State == "error" {
+				s.State, s.Error = "idle", ""
+			}
+		})
+		return nil
+	}()
+	if err != nil {
+		u.logf("check failed: %v", err)
+		u.set(func(s *Status) {
+			if s.State == "idle" || s.State == "checking" {
+				s.State, s.Error = "error", err.Error()
+			}
+			s.CheckedAt = time.Now().UnixMilli()
+		})
+	}
+}
+
+// update fast-forwards, rebuilds, waits for health, and rolls back on failure.
+func (u *updater) update(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	u.set(func(s *Status) { s.State, s.Error, s.Log = "updating", "", nil })
+	step := func(name string) {
+		u.set(func(s *Status) { s.Step = name })
+		u.logf("%s", name)
+	}
+	fail := func(state string, err error) {
+		u.logf("%s: %v", state, err)
+		u.set(func(s *Status) { s.State, s.Error, s.Step = state, err.Error(), "" })
+	}
+
+	step("Checking your checkout")
+	if dirty, err := u.git(ctx, "status", "--porcelain", "--untracked-files=no"); err != nil {
+		fail("failed", err)
+		return
+	} else if dirty != "" {
+		fail("failed", fmt.Errorf("files in the %s folder were edited by hand; update with git yourself", u.app))
+		return
+	}
+	prev, err := u.git(ctx, "rev-parse", "HEAD")
+	if err != nil {
+		fail("failed", err)
+		return
+	}
+	step("Downloading the new version")
+	if _, err := u.git(ctx, "pull", "--ff-only", "--quiet", "origin", u.branch); err != nil {
+		fail("failed", err)
+		return
+	}
+	next, _ := u.git(ctx, "rev-parse", "--short=10", "HEAD")
+	step("Rebuilding and restarting " + u.app + " (" + next + ")")
+	if err := u.compose(ctx); err != nil {
+		u.logf("new version failed: %v", err)
+		step("New version didn't start; going back to the previous one")
+		if _, rerr := u.git(ctx, "reset", "--hard", "--quiet", prev); rerr != nil {
+			fail("failed", fmt.Errorf("%v; and rolling back failed: %v", err, rerr))
+			return
+		}
+		if rerr := u.compose(ctx); rerr != nil {
+			fail("failed", fmt.Errorf("%v; and the previous version also failed to start: %v", err, rerr))
+			return
+		}
+		fail("rolled_back", fmt.Errorf("the new version didn't pass its health check, so the previous one is running again: %v", err))
+		u.check(ctx)
+		return
+	}
+	u.set(func(s *Status) { s.State, s.Step = "done", "" })
+	u.logf("updated to %s", next)
+	u.check(ctx)
+	u.set(func(s *Status) { s.State = "done" })
+}
+
+func (u *updater) compose(ctx context.Context) error {
+	out, err := u.run(ctx, false, "docker", "compose", "-p", u.project, "up", "-d", "--build",
+		"--no-deps", "--wait", "--wait-timeout", "180", u.service)
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			u.logf("  %s", l)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("docker compose: %v: %s", err, lastLine(out))
+	}
+	return nil
+}

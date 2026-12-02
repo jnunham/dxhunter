@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 
 from cryptography.fernet import Fernet
 
-from . import bootstrap, feeds, reference, wavelog
+from . import bootstrap, feeds, odds, reference, wavelog
 from .config import Filters, Station
 from .core import SOURCES, Catalog, evaluate
 from .feeds import Receiver, listen_cluster
@@ -164,6 +164,9 @@ class Service:
             self.lotw,
             now,
         )
+        index = odds.build_index(reversed(self.spots), cfg, self.catalog, now)
+        for row in result[0][:250]:
+            row["chance"] = odds.chance(row, index, self.catalog, now)
         self.cache = now, result
         return result
 
