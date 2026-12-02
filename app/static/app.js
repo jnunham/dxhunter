@@ -275,30 +275,31 @@ function chancePill(c) {
 }
 
 // ---- quick controls: heard by, bands, sort ---------------------------------
-const HEARD = {
-  mine: () => ["WSJT-X"],
-  rbn: () => ["RBN"],
-  both: () => config.sources,
-};
-function sameSet(a, b) {
-  return a.length === b.length && a.every((x) => b.includes(x));
-}
+// Each spot source is its own switch, with a light showing whether it is
+// connected and receiving.
+const SOURCE_LABEL = { "WSJT-X": "My WSJT-X", RBN: "RBN", Cluster: "DX cluster" };
 function paintQuick() {
   const f = config.filters;
-  document.querySelectorAll("[data-heard]").forEach((b) => {
-    b.classList.toggle("on", sameSet(f.sources, HEARD[b.dataset.heard]()));
+  document.querySelectorAll("[data-src]").forEach((b) => {
+    b.classList.toggle("on", f.sources.includes(b.dataset.src));
+    b.setAttribute("aria-pressed", String(f.sources.includes(b.dataset.src)));
   });
   document.querySelectorAll("[data-modegroup]").forEach((b) => {
     const list = config.modes[b.dataset.modegroup],
       n = list.filter((m) => f.modes.includes(m)).length;
-    b.classList.toggle("on", n === list.length);
-    b.classList.toggle("some", n > 0 && n < list.length);
+    // Green when any of its modes is shown (e.g. Phone with just SSB).
+    b.classList.toggle("on", n > 0);
     const noFeed =
       config.needs_cluster.includes(b.dataset.modegroup) &&
       !config.station.feeds.includes("Cluster");
     b.classList.toggle("nofeed", noFeed);
+    const shown = list.filter((m) => f.modes.includes(m));
     b.title =
-      (n === list.length ? "Shown" : n ? "Some shown (Filters tab picks which)" : "Hidden") +
+      (n === list.length
+        ? "All shown"
+        : n
+          ? "Showing " + shown.join(", ") + " (Filters tab picks which)"
+          : "Hidden") +
       ". Spots come from " +
       config.mode_from[b.dataset.modegroup] +
       "." +
@@ -317,6 +318,31 @@ async function applyQuick(change) {
   paintQuick();
   previous = null;
   await dashboard();
+}
+// Connection lights on the Heard by switches: green = spots arriving in the
+// last 10 minutes, amber = connected/listening but nothing yet, red =
+// reconnecting or failed, grey = turned off in Station settings.
+function paintSources(states) {
+  document.querySelectorAll("[data-src]").forEach((b) => {
+    const src = b.dataset.src,
+      v = states?.[src] || { state: "Disabled" },
+      enabled = config.station.feeds.includes(src),
+      recent = v.last && Date.now() / 1000 - v.last < 600;
+    const light = !enabled || v.state === "Disabled"
+      ? "off"
+      : recent
+        ? "live"
+        : /fail|reconnect|error|refused/i.test(v.state)
+          ? "bad"
+          : "wait";
+    b.dataset.light = light;
+    b.title =
+      (SOURCE_LABEL[src] || src) +
+      ": " +
+      (!enabled ? "turned off in Station settings → Feeds" : v.state) +
+      (v.last ? " · last spot " + when(v.last) : "") +
+      (b.classList.contains("on") ? " · shown (click to hide)" : " · hidden (click to show)");
+  });
 }
 function setupQuick() {
   const box = $("bandtoggles");
@@ -338,19 +364,41 @@ function setupQuick() {
     const group = e.target.dataset?.modegroup;
     if (!group) return;
     const list = config.modes[group],
-      all = list.every((m) => config.filters.modes.includes(m));
-    const modes = all
+      any = list.some((m) => config.filters.modes.includes(m));
+    // On (any of it shown) -> hide the whole group; off -> show all of it.
+    const modes = any
       ? config.filters.modes.filter((m) => !list.includes(m))
       : [...new Set([...config.filters.modes, ...list])];
     applyQuick({ modes }).catch((err) => notice(err.message));
   });
-  document.querySelectorAll("[data-heard]").forEach((b) =>
-    b.addEventListener("click", () =>
-      applyQuick({ sources: HEARD[b.dataset.heard]() }).catch((e) =>
-        notice(e.message),
-      ),
-    ),
-  );
+  const heard = $("heardby");
+  const order = ["WSJT-X", "RBN", "Cluster"];
+  const srcs = [...config.sources].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  for (const src of srcs) {
+    const b = el("button"),
+      dot = el("i");
+    b.type = "button";
+    b.dataset.src = src;
+    dot.className = "dot";
+    b.append(dot, document.createTextNode(SOURCE_LABEL[src] || src));
+    heard.append(b);
+  }
+  heard.addEventListener("click", (e) => {
+    const src = e.target.closest("[data-src]")?.dataset.src;
+    if (!src) return;
+    const on = config.filters.sources.includes(src);
+    if (on && config.filters.sources.length === 1)
+      return notice("Keep at least one source on.");
+    if (!on && !config.station.feeds.includes(src))
+      notice(
+        (SOURCE_LABEL[src] || src) +
+          " is turned off in Station settings → Feeds, so it isn't sending any spots.",
+      );
+    const sources = on
+      ? config.filters.sources.filter((x) => x !== src)
+      : [...config.filters.sources, src];
+    applyQuick({ sources }).catch((err) => notice(err.message));
+  });
   box.addEventListener("click", (e) => {
     const band = e.target.dataset?.band;
     if (!band) return;
@@ -450,6 +498,7 @@ function draw(d) {
     !d.stats && d.profile !== "All spots"
       ? "Award hunting needs your log: choose a logbook in Station settings (Wavelog, LoTW or an ADIF file)."
       : "No spots match the selected filters.";
+  paintSources(d.sources);
   clear(
     "sources",
     Object.entries(d.sources).map(([k, v]) =>

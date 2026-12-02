@@ -60,9 +60,9 @@ Optionally restrict DX Hunter to one sender with **Only accept WSJT-X from IPv4*
 
 Above the table:
 
-- **Heard by** switches between **My WSJT-X** (only stations your own radio decoded), **RBN** (only Reverse Beacon Network skimmers) and **Both** (every source, including your DX cluster). It takes effect immediately and is saved like the other filters.
+- **Heard by** has one switch per source: **My WSJT-X** (stations your own radio decoded), **RBN** (Reverse Beacon Network skimmers) and **DX cluster** (spots posted by people, the only source of phone spots). Turn any combination on or off; it takes effect immediately and is saved like the other filters. Each switch has a light: **green** = spots arrived in the last 10 minutes, **amber** = connected or listening but no spots yet, **red** = reconnecting or failed, **grey** = turned off in Station settings → Feeds. Hover for the details and the time of the last spot.
 - **Bands**: click a band to hide or show it. The Filters tab has the same settings plus modes, SNR, receiver geography and more.
-- **Modes**: click a group (CW, Phone, WSJT-X, Other digital, Image, Unknown) to hide or show all of it. An outlined group means only some of its modes are shown; the Filters tab picks individual modes:
+- **Modes**: click a group (CW, Phone, WSJT-X, Other digital, Image, Unknown) to hide or show all of it. A group is green when any of its modes is shown (e.g. Phone with only SSB); hover to see which. Clicking a green group hides all of it, clicking a grey one shows all of it, and the Filters tab picks individual modes:
   - CW
   - Phone: SSB, AM, FM, digital voice (D-STAR, C4FM, DMR, FreeDV, M17)
   - WSJT-X modes: FT8, FT4, JT65, JT9, Q65, MSK144, FST4, JT4

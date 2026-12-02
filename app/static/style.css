@@ -678,10 +678,6 @@ code {
   font-size: 13px;
   text-align: left;
 }
-.seg button.some {
-  border-color: var(--mint);
-  color: var(--mint);
-}
 @media (max-width: 640px) {
   .modegroup {
     grid-template-columns: 1fr;
@@ -690,4 +686,40 @@ code {
 .seg button.nofeed {
   opacity: 0.45;
   text-decoration: line-through;
+}
+/* Connection lights on the Heard by switches */
+.seg button .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 7px;
+  vertical-align: 1px;
+  background: #6b7775;
+}
+.seg button[data-light="live"] .dot {
+  background: #3ddc84;
+  box-shadow: 0 0 6px #3ddc84;
+}
+.seg button[data-light="wait"] .dot {
+  background: var(--amber);
+}
+.seg button[data-light="bad"] .dot {
+  background: #ef6b5e;
+}
+/* On a lit (mint) switch, darker lights stay visible. */
+.seg button.on[data-light] .dot {
+  box-shadow: 0 0 0 2px rgb(13 21 22 / 85%);
+}
+.seg button.on[data-light="live"] .dot {
+  background: #0b8a43;
+}
+.seg button.on[data-light="wait"] .dot {
+  background: #b5770c;
+}
+.seg button.on[data-light="bad"] .dot {
+  background: #c0392b;
+}
+.seg button.on[data-light="off"] .dot {
+  background: #55605e;
 }
