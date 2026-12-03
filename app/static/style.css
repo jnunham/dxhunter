@@ -746,3 +746,11 @@ label.check .help {
   flex-basis: 100%;
   margin: 2px 0 0 26px;
 }
+
+/* Messages at the top fade out by themselves */
+#notice {
+  transition: opacity 0.6s ease;
+}
+#notice.fading {
+  opacity: 0;
+}

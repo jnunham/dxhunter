@@ -18,9 +18,25 @@ let config,
   offset = 0,
   auditTotal = 0,
   busy = false;
-function notice(message) {
-  $("notice").textContent = message;
-  $("notice").hidden = !message;
+// A message at the top of the page. It fades out by itself after a few
+// seconds (longer for problems), unless it describes an ongoing state
+// ({ stay: true }, e.g. "disconnected"), which stays until replaced.
+let noticeTimer = 0;
+function notice(message, { stay = false } = {}) {
+  const n = $("notice");
+  clearTimeout(noticeTimer);
+  n.classList.remove("fading");
+  n.textContent = message;
+  n.hidden = !message;
+  if (!message || stay) return;
+  const quiet = /saved|applied|requested/i.test(message);
+  noticeTimer = setTimeout(() => {
+    n.classList.add("fading");
+    noticeTimer = setTimeout(() => {
+      n.hidden = true;
+      n.classList.remove("fading");
+    }, 600);
+  }, quiet ? 4000 : 10000);
 }
 async function api(path, method = "GET", body) {
   const response = await fetch("/api/" + path, {
@@ -677,7 +693,7 @@ on("savepreset", "click", async () => {
   config.profiles[name] = v;
   refreshPresets();
   $("presets").value = name;
-  notice("Profile saved.");
+  notice("Filter set saved.");
 });
 on("addreceiver", "click", () => receiver());
 on("addoverride", "click", () =>
@@ -813,7 +829,7 @@ async function poll() {
       delete $("notice").dataset.network;
     }
   } catch (e) {
-    notice("Dashboard disconnected · " + e.message);
+    notice("Dashboard disconnected · " + e.message, { stay: true });
     $("notice").dataset.network = "1";
     previous = null;
   } finally {
