@@ -54,11 +54,16 @@ function on(id, event, fn) {
 function options(select, values) {
   select.replaceChildren(...values.map((v) => new Option(v, v)));
 }
-function chips(root, name, values, labels = {}) {
+function chips(root, name, values, labels = {}, help = "", legend = "") {
   const field = el("fieldset"),
     group = el("div");
   group.className = "choices";
-  field.append(el("legend", name[0].toUpperCase() + name.slice(1)), group);
+  field.append(el("legend", legend || name[0].toUpperCase() + name.slice(1)), group);
+  if (help) {
+    const p = el("p", help);
+    p.className = "help";
+    field.append(p);
+  }
   values.forEach((v) => {
     const label = el("label"),
       input = el("input");
@@ -131,6 +136,7 @@ function setFilters(v) {
     f.elements[k].value = v[k].join(", ");
   f.elements.lotw.checked = v.lotw;
   f.elements.cluster_any.checked = v.cluster_any ?? true;
+  paintProfileHelp();
 }
 function filters() {
   const f = $("filterform"),
@@ -192,7 +198,7 @@ function readRows(id) {
 }
 function refreshPresets() {
   options($("presets"), [
-    "Choose a saved profile",
+    "Choose a saved filter set",
     ...Object.keys(config.profiles),
   ]);
 }
@@ -200,15 +206,40 @@ function setup() {
   const f = $("filterform"),
     s = $("stationform");
   options(f.elements.profile, config.hunts);
-  chips("chips", "bands", config.bands);
+  chips("chips", "bands", config.bands, {}, "Spots on bands you untick are hidden.");
   modeChips("chips", config.modes, []);
-  chips("chips", "sources", config.sources);
+  chips(
+    "chips",
+    "sources",
+    config.sources,
+    SOURCE_LABEL,
+    "Where spots come from: My WSJT-X = stations your own radio decoded; RBN = automatic skimmers (CW, RTTY, FT8, FT4); DX cluster = spots posted by people (the only source of phone spots). A source must also be turned on in Station settings → Feeds.",
+    "Heard by",
+  );
   const regions = { ...config.regions };
   for (const r of Object.values(config.station.receivers))
     if (r.region && !regions[r.region]) regions[r.region] = r.region;
-  chips("geochips", "regions", Object.keys(regions), regions);
-  chips("geochips", "continents", ["NA", "SA", "EU", "AF", "AS", "OC", "AN"]);
-  chips("feedchips", "feeds", config.sources);
+  chips(
+    "geochips",
+    "regions",
+    Object.keys(regions),
+    regions,
+    "Only spots heard in these states or provinces. None ticked = anywhere.",
+  );
+  chips(
+    "geochips",
+    "continents",
+    ["NA", "SA", "EU", "AF", "AS", "OC", "AN"],
+    {},
+    "Only spots heard on these continents. It is not the DX station's continent. None ticked = anywhere; usually unnecessary if you picked regions above.",
+  );
+  chips(
+    "feedchips",
+    "feeds",
+    config.sources,
+    SOURCE_LABEL,
+    "Which spot sources DX Hunter connects to at all. A source that's off here sends nothing, whatever the filters say.",
+  );
   refreshPresets();
   setFilters(config.filters);
   for (const k of [
@@ -618,6 +649,22 @@ on("filterform", "submit", async () => {
   await dashboard();
   notice("Filters applied.");
 });
+// What each hunting profile shows, in plain words.
+const PROFILE_HELP = {
+  ATNO: "All Time New Ones: only countries (DXCC entities) you have never worked on any band or mode.",
+  "All-time unconfirmed":
+    "Countries you have never confirmed: never worked, or worked but no QSL/LoTW confirmation yet.",
+  "Digital DXCC needed":
+    "Digital-mode spots (FT8, RTTY, PSK…) of countries you haven't confirmed on a digital mode.",
+  "Band-specific DXCC needed":
+    "Countries you haven't confirmed on the band they're spotted on (for band DXCC / DXCC Challenge).",
+  "All spots": "Every spot that passes the other filters, needed or not. Needs no logbook.",
+};
+function paintProfileHelp() {
+  const f = $("filterform");
+  $("profilehelp").textContent = PROFILE_HELP[f.elements.profile.value] || "";
+}
+$("filterform").elements.profile.addEventListener("change", paintProfileHelp);
 on("presets", "change", () => {
   const p = config.profiles[$("presets").value];
   if (p) setFilters(p);

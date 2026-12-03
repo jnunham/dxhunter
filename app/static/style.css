@@ -723,3 +723,26 @@ code {
 .seg button.on[data-light="off"] .dot {
   background: #55605e;
 }
+
+/* Plain-language help under each setting */
+.help {
+  display: block;
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  font-weight: 400;
+}
+fieldset > .help {
+  margin-top: 8px;
+}
+.hint.intro {
+  margin: 0 0 14px;
+}
+label.check:has(.help) {
+  flex-wrap: wrap;
+}
+label.check .help {
+  flex-basis: 100%;
+  margin: 2px 0 0 26px;
+}
