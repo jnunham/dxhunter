@@ -67,3 +67,25 @@ class ClusterSpots(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnDecodes(unittest.TestCase):
+    """Your own WSJT-X decodes were heard by you: the "where it was heard"
+    filters never hide them."""
+
+    def test_wsjtx_passes_every_receiver_filter(self):
+        s = spot(1, "XU7AKS", "N0CALL", "WSJT-X", 28075.0, "FT8", grid="EN72WI")
+        (visible, _, audit), _ = run(
+            [s], bands=["10m"], modes=["FT8"], zones=["4"], regions=["US-OH"],
+            radius=1, allow=["K8NEAR"], continents=["EU"],
+        )
+        self.assertEqual(audit[0]["reasons"], [])
+        self.assertEqual([r["call"] for r in visible], ["XU7AKS"])
+
+    def test_receivers_in_builtin_regions_have_cq_zone_4(self):
+        # An RBN skimmer placed only by its grid in Michigan.
+        s = spot(1, "XU7AKS", "K8NEAR", "RBN")
+        (visible, _, audit), _ = run([s], zones=["4"])
+        self.assertEqual(audit[0]["reasons"], [])
+        (visible, _, audit), _ = run([s], zones=["5"])
+        self.assertIn("Receiver zone outside selection or unknown", audit[0]["reasons"])
