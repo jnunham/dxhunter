@@ -92,6 +92,63 @@ The **Chance** column estimates how likely you are to work each station from you
 
 That gives **Good**, **Fair**, **Low** or **No data** (nothing heard on that path). No number is shown, so it can't be mistaken for a signal report. Hover over a value to see the reasons. It can't see pile-ups, the DX's antenna or whether they're listening split, so treat it as "worth calling now", not a guarantee. It needs your grid square in Station settings.
 
+## Settings explained
+
+The same explanations appear next to each setting in the app.
+
+### Filters
+
+A spot must pass every filter that is set. Anything left blank (or with nothing ticked) doesn't filter at all. The quick buttons on the dashboard change the same settings.
+
+**1 · What you're hunting**
+
+| Setting | What it does |
+|---|---|
+| Hunting profile | **ATNO**: countries you've never worked. **All-time unconfirmed**: countries you've never confirmed. **Digital DXCC needed**: digital spots of countries not confirmed on a digital mode. **Band-specific DXCC needed**: countries not confirmed on the spotted band. **All spots**: everything, needed or not. |
+| Saved filter sets | Load a set of filters saved with *Save as filter set* (e.g. one for contests, one for 6 m). |
+| Only stations that use LoTW | Hides stations that haven't uploaded to LoTW recently. |
+
+**2 · Which spots to show**
+
+| Setting | What it does |
+|---|---|
+| Bands | Spots on unticked bands are hidden. |
+| Modes | Grouped as CW, Phone, WSJT-X, Other digital, Image, Unknown; click a group name to tick or untick all of it. "Unknown" is for spots whose mode couldn't be told. |
+| Heard by | Which sources to show: My WSJT-X (your own decodes), RBN (automatic skimmers: CW, RTTY, FT8, FT4), DX cluster (spots posted by people, the only source of phone spots). |
+| Maximum age | Spots older than this many seconds disappear (600 = 10 minutes). |
+| Minimum SNR | Hide spots heard weaker than this. FT8 runs about -24 to +10 dB; RBN CW is dB above the noise. |
+
+**3 · Where the spot was heard**
+
+These are about the **station that heard the spot** (skimmer, cluster spotter or your WSJT-X), *not* the DX station. They keep spots that were heard near you, since what's heard near you is what you can likely work.
+
+| Setting | What it does |
+|---|---|
+| Distance from you | Only spots heard within this many km of your grid (800 km ≈ 500 miles). |
+| Show cluster spots from people who can't be placed | Most US cluster spotters are located automatically; portable, mobile and foreign ones can't be. Ticked, their spots still show; unticked, they're hidden whenever a filter in this section is set. |
+| Regions | Only spots heard in these states or provinces. |
+| Continents | Only spots heard on these continents. **Not** the DX station's continent. Usually unnecessary if you picked regions. |
+| Countries / CQ zones | Only spots heard in these countries (ISO codes, e.g. US, CA) or CQ zones. |
+| Only these spotters | Only spots from these skimmers or people. Include your own call, or your WSJT-X decodes are hidden. |
+| Never these spotters | Hide spots from these skimmers or people. |
+
+### Station settings
+
+| Setting | What it does |
+|---|---|
+| Station callsign / grid | You, and where you operate from (6-character grid is best); used for distances and the Chance column. |
+| Cluster login | What DX Hunter logs in to the DX cluster as; add -1 to -15 (W8JLN-9) so it doesn't clash with another program. |
+| DX cluster host / port | The cluster's address and port (often 7300, 7373 or 8000). |
+| Logbook | Where your log comes from: Wavelog, LoTW, an ADIF file, or none. |
+| Wavelog additional / excluded station IDs | Which Wavelog station locations count. Exclude other operators' or clubs'; your own operations anywhere in the same country count for DXCC. |
+| WSJT-X multicast group | Must match WSJT-X's UDP Server setting when it's multicast (224.x to 239.x); blank if WSJT-X sends straight to this machine. |
+| Multicast listen interface | Only for machines with several network connections. Usually blank. |
+| Only accept WSJT-X from | The WSJT-X computer's address; give it a DHCP reservation so it can't change. |
+| Feeds | Which sources DX Hunter connects to at all. |
+| Look up where US DX cluster spotters are | Places cluster spotters via callook.info so the "where it was heard" filters work for them. |
+| Verified receiver directory | Only for a receiver DX Hunter can't place itself (e.g. a local skimmer missing from the RBN list). |
+| DXCC callsign overrides | For a callsign put in the wrong country (DXpedition, portable): pick the right one. |
+
 ## What the counts mean
 
 | Profile | A spot qualifies when |
@@ -109,9 +166,9 @@ Paper QSL or LoTW received flags Y or V count as confirmation. An eQSL alone doe
 ## Receiver geography and diagnostics
 
 - RBN rows use reported skimmer grids from the RBN node directory. DX Hunter refreshes the directory hourly, accepts nodes listed in the past 24 hours, and expires the directory after 24 hours without a refresh. The publisher exposes the directory as an HTML table. A format change appears in reference diagnostics.
-- Traditional cluster comments and trailing grids can refer to the DX station. Add a **verified receiver directory** entry for the exact spotter when its operating position is known. Manual receiver grids take precedence over the RBN directory. Local UDP decodes use the Status message's **DE grid**, with the configured home grid as fallback.
+- Traditional cluster comments and trailing grids can refer to the DX station, so they aren't used to place the spotter. US cluster spotters are placed from their FCC licence address (callook.info), Canadian ones from their prefix, and relayed skimmers from the RBN directory. Add a **verified receiver directory** entry for anyone else whose operating position is known. Manual receiver grids take precedence over the RBN directory. Local UDP decodes use the Status message's **DE grid**, with the configured home grid as fallback.
 - Region and radius use the Maidenhead cell centre. Built-in region polygons (Natural Earth admin-1) currently cover Michigan, Ohio, Indiana, Illinois, Wisconsin and Ontario; elsewhere use the radius, country, continent or CQ-zone filters, or give receivers a region code in the receiver directory, which then appears as a filter choice. A coarse grid straddling a border can place the centre on the other side. Enter a finer verified grid or a verified region in the receiver directory. Manual region codes use ISO subdivisions, e.g. US-MI and CA-ON. Global country/continent/CQ filters use published RBN station metadata or operator-verified receiver metadata. Built-in polygons also supply country and continent. Unknown attributes fail the corresponding active filter.
-- **RX distance** is home grid to receiving station in kilometres. Unknown location remains visible with unrestricted geography. Allowlisted receivers must still pass geography. Blocklists take precedence.
+- **Distance to spotter** is home grid to receiving station in kilometres. Unknown location remains visible with unrestricted geography. Allowlisted receivers must still pass geography. Blocklists take precedence.
 - The pipeline evaluates each raw report against age, radio, receiver and award filters, then groups eligible rows by callsign/band/mode. A fresh, eligible local WSJT-X decode wins over a remote report. The next tie-breaker is recency.
 - **Diagnostics** lists reasons and lets you search a retained spot by ID, DX callsign or spotter. Decisions are recalculated under the current filters. A report may have multiple reasons. Unknown-location counts include eligible rows. Decoder-level rejections have separate counters and recent examples.
 - Retention is bounded to 12,000 raw reports. The dashboard displays up to 250 opportunities. Inspection paginates the retained reports. Source parser counters cover the current process lifetime. New reports are committed in batches every three seconds or 500 spots. A power loss can discard an uncommitted batch.

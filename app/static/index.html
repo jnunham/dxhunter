@@ -72,18 +72,18 @@
             <table>
               <thead>
                 <tr>
-                  <th>Callsign</th>
+                  <th title="The DX station that was spotted">Callsign</th>
                   <th title="Chance of working it from your QTH now, from live spots. Hover a value for the reasons.">Chance</th>
-                  <th>DXCC entity</th>
+                  <th title="The country (DXCC entity) the callsign belongs to">DXCC entity</th>
                   <th>kHz</th>
                   <th>Band</th>
                   <th title="A ? means the spot didn't say; guessed from the frequency">Mode</th>
-                  <th>Spotter</th>
-                  <th>Receiver location</th>
-                  <th>SNR</th>
-                  <th>RX distance</th>
-                  <th>Age</th>
-                  <th>Source</th>
+                  <th title="Who heard it: an RBN skimmer, a person on the DX cluster, or you (your WSJT-X)">Spotter</th>
+                  <th title="Where the spotter is (grid and state/province); Unknown if it couldn't be placed">Receiver location</th>
+                  <th title="How strongly the spotter heard it. FT8: about -24 to +10 dB; RBN CW: dB above the noise">SNR</th>
+                  <th title="How far the spotter is from you. Small = heard near you, a good sign you can hear it too">Distance to spotter</th>
+                  <th title="Seconds since it was spotted">Age</th>
+                  <th title="Which feeds reported it: My WSJT-X, RBN, DX cluster">Source</th>
                 </tr>
               </thead>
               <tbody id="spots"></tbody>
@@ -98,9 +98,32 @@
         <small>HUNT CONFIGURATION</small>
         <h1>Filters</h1>
         <form id="filterform">
+          <p class="hint intro">
+            Filters decide which spots reach the Live opportunities table. A
+            spot must pass every filter that's set; anything left blank doesn't
+            filter. The quick buttons on the dashboard change the same settings.
+          </p>
+          <h3>1 · What you're hunting</h3>
           <div class="panel fields">
-            <label>Saved profile<select id="presets"></select></label
-            ><label>Hunting profile<select name="profile"></select></label>
+            <label
+              >Hunting profile<select name="profile"></select
+              ><span class="help" id="profilehelp"></span></label
+            ><label
+              >Saved filter sets<select id="presets"></select
+              ><span class="help"
+                >Load a set of filters you saved with the button at the bottom
+                (e.g. one for contests, one for 6 m).</span
+              ></label
+            ><label class="check wide"
+              ><input name="lotw" type="checkbox" /> Only stations that use LoTW
+              <span class="help"
+                >Hides stations that haven't uploaded to ARRL Logbook of the World
+                recently, so every QSO you make can be confirmed there.</span
+              ></label
+            >
+          </div>
+          <h3>2 · Which spots to show</h3>
+          <div class="panel fields">
             <div class="wide" id="chips"></div>
             <label
               >Maximum age (seconds)<input
@@ -108,55 +131,92 @@
                 type="number"
                 min="15"
                 max="3600"
-                required /></label
+                required
+              /><span class="help"
+                >Spots older than this disappear. 600 = 10 minutes.</span
+              ></label
             ><label
               >Minimum SNR (dB)<input
                 name="snr"
                 type="number"
                 min="-60"
                 max="100"
-                placeholder="Any" /></label
-            ><label
-              >Receiver radius (km)<input
+                placeholder="Any"
+              /><span class="help"
+                >Hide spots heard weaker than this. FT8 reports run from about
+                -24 to +10 dB; RBN CW reports are dB above the noise (often
+                5 to 40). Blank = any.</span
+              ></label
+            >
+          </div>
+          <h3>3 · Where the spot was heard</h3>
+          <p class="hint intro">
+            These are about the <b>station that heard the spot</b> (an RBN
+            skimmer, a person on the DX cluster, or your own WSJT-X), not the DX
+            station. Use them to keep spots that were heard near you, since what
+            is heard near you is what you can likely work. Leave them blank to
+            see spots heard anywhere.
+          </p>
+          <div class="panel fields">
+            <label
+              >Distance from you (km)<input
                 name="radius"
                 type="number"
                 min="0.1"
                 step="any"
-                placeholder="Any" /></label
-            ><label class="check"
-              ><input name="lotw" type="checkbox" /> Listed LoTW users
-              only</label
+                placeholder="Any"
+              /><span class="help"
+                >Only spots heard within this distance of your grid. 800 km is
+                about 500 miles. Blank = any distance.</span
+              ></label
             ><label class="check wide"
-              ><input name="cluster_any" type="checkbox" /> Show DX cluster
-              spots from people whose location isn't known (most of them).
-              Untick to hold them to the receiver filters below too, which
-              hides almost all of them.</label
+              ><input name="cluster_any" type="checkbox" /> Show cluster spots
+              from people who can't be placed
+              <span class="help"
+                >Most US cluster spotters are located automatically (Station
+                settings). Portable, mobile and foreign spotters can't be; ticked,
+                their spots still show; unticked, they're hidden whenever any
+                filter in this section is set.</span
+              ></label
             >
             <div id="geochips" class="wide"></div>
             <label
-              >Receiver countries (ISO codes)<input
-                name="countries"
-                placeholder="US, CA" /></label
+              >Countries (ISO codes)<input name="countries" placeholder="US, CA"
+              /><span class="help"
+                >Only spots heard in these countries. Blank = any.</span
+              ></label
             ><label
-              >Receiver CQ zones<input name="zones" placeholder="4, 5" /></label
+              >CQ zones<input name="zones" placeholder="4, 5" /><span class="help"
+                >Only spots heard in these CQ zones (Michigan and Ohio are zone
+                4). Blank = any.</span
+              ></label
             ><label
-              >Spotter allowlist<input
+              >Only these spotters<input
                 name="allow"
-                placeholder="Comma-separated calls" /></label
+                placeholder="Comma-separated calls"
+              /><span class="help"
+                >Only spots from these skimmers or people. Include your own call
+                if you use it, or your WSJT-X decodes are hidden. Blank = any
+                spotter.</span
+              ></label
             ><label
-              >Spotter blocklist<input
+              >Never these spotters<input
                 name="block"
                 placeholder="Comma-separated calls"
-            /></label>
+              /><span class="help"
+                >Hide spots from these skimmers or people (e.g. one that reports
+                false spots).</span
+              ></label
+            >
           </div>
           <div class="actions">
             <button class="primary">Apply filters</button
             ><input
               id="presetname"
-              placeholder="New profile name"
+              placeholder="Name for these filters"
               maxlength="64"
-              aria-label="Profile name"
-            /><button type="button" id="savepreset">Save named profile</button>
+              aria-label="Filter set name"
+            /><button type="button" id="savepreset">Save as filter set</button>
           </div>
         </form>
       </section>
@@ -170,25 +230,25 @@
         </div>
         <form id="stationform">
           <div class="panel fields">
-            <label>Station callsign<input name="call" required /></label
+            <label>Station callsign<input name="call" required /><span class="help">Your callsign. Spots of you on RBN and your WSJT-X decodes are matched by it.</span></label
             ><label
               >Cluster login (callsign with optional SSID)<input
-                name="cluster_login" /></label
+                name="cluster_login" /><span class="help">What DX Hunter logs in to the DX cluster as. Add -1 to -15 (e.g. W8JLN-9) so it doesn't clash with another program logged in as you.</span></label
             ><label
               >Home Maidenhead grid<input
                 name="grid"
                 placeholder="Your operating grid"
-            /></label>
+            /><span class="help">Where you operate from. Used for distances and the Chance column; 6 characters is best.</span></label>
             <label
               >DX cluster host<input
                 name="cluster_host"
-                placeholder="e.g. hrd.wa9pie.net" /></label
+                placeholder="e.g. hrd.wa9pie.net" /><span class="help">The DX cluster's address; spots posted by people come from here.</span></label
             ><label
               >DX cluster port<input
                 name="cluster_port"
                 type="number"
                 min="1"
-                max="65535" /></label
+                max="65535" /><span class="help">Usually 7300, 7373 or 8000; the cluster's web page says which.</span></label
             ><label
               >Logbook<select name="logbook">
                 <option value="wavelog">Wavelog</option>
@@ -239,24 +299,24 @@
               >Additional Wavelog station IDs<input
                 name="extra"
                 placeholder="Discovered locations included automatically"
-            /></label>
+            /><span class="help">Wavelog station locations to count besides the ones found automatically. Usually blank.</span></label>
             <label data-lb="wavelog"
               >Excluded station IDs<input
                 name="excluded"
-                placeholder="Other operators or award accounts" /></label
+                placeholder="Other operators or award accounts" /><span class="help">Station locations whose QSOs must not count, e.g. another operator's or a club's. Your own operations from anywhere in the same country do count for DXCC, so don't exclude those.</span></label
             ><label
               >WSJT-X multicast group<input
                 name="wsjt_group"
-                placeholder="Blank = unicast to this server" /></label
+                placeholder="Blank = unicast to this server" /><span class="help">Must match WSJT-X → Settings → Reporting → UDP Server when that's a multicast address (224.x to 239.x). Blank if WSJT-X sends straight to this machine's address.</span></label
             ><label
               >Multicast listen interface IPv4<input
                 name="wsjt_iface"
-                placeholder="Blank = default" /></label
+                placeholder="Blank = default" /><span class="help">Only if this machine has several network connections and multicast arrives on a particular one: its IPv4 address. Usually blank.</span></label
             ><label
               >Only accept WSJT-X from IPv4<input
                 name="wsjt_ip"
                 placeholder="Blank = any sender reporting my call"
-            /></label>
+            /><span class="help">The address of the computer running WSJT-X. Give it a fixed address (a DHCP reservation in your router) or it stops being heard when the address changes.</span></label>
             <div class="wide" id="feedchips"></div>
             <label class="check wide"
               ><input name="locate_spotters" type="checkbox" /> Look up where US
@@ -268,16 +328,16 @@
           </div>
           <h3>Verified receiver directory</h3>
           <p>
-            Enter a locator verified for the receiving station. Region, country,
-            continent and CQ zone are optional. Use region codes such as US-MI
-            or CA-ON.
+            Only needed for a receiver DX Hunter can't place by itself, e.g. a
+            local skimmer missing from the RBN list. Enter its callsign and grid;
+            region (US-MI, CA-ON…), country, continent and CQ zone are optional.
           </p>
           <div id="receivers"></div>
           <button type="button" id="addreceiver">Add receiver</button>
           <h3>DXCC callsign overrides</h3>
           <p>
-            Assign an exact callsign to a current entity for portable operations
-            and known exceptions.
+            For a callsign DX Hunter puts in the wrong country, e.g. a DXpedition
+            or someone operating portable: pick the country it should count as.
           </p>
           <div id="overrides"></div>
           <button type="button" id="addoverride">Add callsign</button>
@@ -338,6 +398,6 @@
         <pre id="raw"></pre>
       </section>
     </main>
-    <footer>DX Hunter <span>Station console</span></footer>
+    <footer>DX Hunter</footer>
   </body>
 </html>
