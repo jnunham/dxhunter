@@ -120,7 +120,7 @@ A spot must pass every filter that is set. Anything left blank (or with nothing 
 
 **3 · Where the spot was heard**
 
-These are about the **station that heard the spot** (skimmer, cluster spotter or your WSJT-X), *not* the DX station. They keep spots that were heard near you, since what's heard near you is what you can likely work.
+These are about the **station that heard the spot** (skimmer, cluster spotter or your WSJT-X), *not* the DX station. They keep spots that were heard near you, since what's heard near you is what you can likely work. Your own WSJT-X decodes always pass them: you heard those yourself. A receiver placed by its grid in one of the built-in regions (MI, OH, IN, IL, WI, Ontario) is CQ zone 4.
 
 | Setting | What it does |
 |---|---|
@@ -129,7 +129,7 @@ These are about the **station that heard the spot** (skimmer, cluster spotter or
 | Regions | Only spots heard in these states or provinces. |
 | Continents | Only spots heard on these continents. **Not** the DX station's continent. Usually unnecessary if you picked regions. |
 | Countries / CQ zones | Only spots heard in these countries (ISO codes, e.g. US, CA) or CQ zones. |
-| Only these spotters | Only spots from these skimmers or people. Include your own call, or your WSJT-X decodes are hidden. |
+| Only these spotters | Only spots from these skimmers or people. |
 | Never these spotters | Hide spots from these skimmers or people. |
 
 ### Station settings

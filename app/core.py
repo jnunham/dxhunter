@@ -194,7 +194,9 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
         # Most DX cluster spots come from people whose location isn't known;
         # by default they aren't held to those filters (or none would show).
         person = s["source"] == "Cluster" and not point
-        geo = not (person and filters.get("cluster_any", True))
+        # "Where it was heard" filters judge other receivers. Your own
+        # WSJT-X decodes were heard by you, at home: always near you.
+        geo = s["source"] != "WSJT-X" and not (person and filters.get("cluster_any", True))
         age = max(0, int(now - s["time"]))
         if age > filters["age"]:
             reasons.append("Spot expired")

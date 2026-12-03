@@ -38,9 +38,24 @@ def region(point):
         for west, east, south, north, code, rings in POLYGONS:
             if west <= x <= east and south <= y <= north and contains(rings[0], x, y):
                 if not any(contains(hole, x, y) for hole in rings[1:]):
-                    return dict(region=code, country=code[:2], continent="NA")
+                    return dict(
+                        region=code,
+                        country=code[:2],
+                        continent="NA",
+                        zone=CQ_ZONE.get(code, ""),
+                    )
     return {}
 
+
+# CQ zone of each built-in region (all of them are zone 4).
+CQ_ZONE = {
+    "US-MI": "4",
+    "US-OH": "4",
+    "US-IN": "4",
+    "US-IL": "4",
+    "US-WI": "4",
+    "CA-ON": "4",
+}
 
 NAMES = {
     "US-MI": "Michigan",
