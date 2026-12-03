@@ -112,9 +112,9 @@ class Catalog:
         if "/" in call:
             return None
         # KG4 is Guantanamo Bay only with a two-letter suffix (KG4AB). KG4
-        # with three letters (KG4ABC) is an ordinary US callsign; Big CTY
-        # leaves that rule to the program.
-        if re.fullmatch(r"KG4[A-Z]{3}", call):
+        # with one letter (KG4R, a US Extra-class call) or three (KG4ABC) is
+        # an ordinary US callsign; Big CTY leaves that rule to the program.
+        if re.fullmatch(r"KG4(?:[A-Z]|[A-Z]{3})", call):
             return self.prefix.get("K")
         return next(
             (

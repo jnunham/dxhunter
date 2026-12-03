@@ -754,3 +754,18 @@ label.check .help {
 #notice.fading {
   opacity: 0;
 }
+
+/* What's being filtered, in one line */
+.filtersummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  margin: -2px 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.filtersummary button {
+  padding: 3px 10px;
+  font-size: 12px;
+}

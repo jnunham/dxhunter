@@ -48,6 +48,15 @@
           <button id="audio" aria-pressed="false">Enable audio</button>
         </div>
         <div class="quick">
+          <div class="seg" id="reach" role="group" aria-label="Heard where">
+            <span>Heard</span
+            ><button type="button" data-reach="mine" title="Only stations your own radio decoded (WSJT-X). Nothing else.">
+              Only my radio</button
+            ><button type="button" data-reach="near" title="Recommended. Your decodes, plus spots from skimmers and cluster spotters within 800 km (about 500 miles) of you: what is heard near you is what you can likely work.">
+              Within 500 miles</button
+            ><button type="button" data-reach="any" title="Every spot from every source, wherever it was heard. The most spots, but many you won't hear.">
+              Anywhere</button>
+          </div>
           <div class="seg" id="heardby" role="group" aria-label="Heard by">
             <span>Heard by</span>
           </div>
@@ -64,6 +73,11 @@
             </select></label
           >
         </div>
+        <p class="filtersummary" id="filtersummary">
+          <span></span
+          ><button type="button" id="resetfilters" title="Within 500 miles, all bands 160–6 m, all modes except Unknown, every source, 10-minute age, no SNR limit. Keeps your hunting profile.">
+            Reset to recommended</button>
+        </p>
         <div class="panel">
           <div class="bar">
             <strong id="hunt">ATNO</strong><span id="result"></span>
