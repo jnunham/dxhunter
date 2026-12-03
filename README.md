@@ -60,6 +60,13 @@ Optionally restrict DX Hunter to one sender with **Only accept WSJT-X from IPv4*
 
 Above the table:
 
+- **Heard** is the quickest way to set how far afield to look. It's a one-click preset that keeps your hunting profile, bands and modes:
+  - **Only my radio**: just what your WSJT-X decodes.
+  - **Within 500 miles** (recommended): your decodes plus spots heard by skimmers and cluster spotters within 800 km of you.
+  - **Anywhere**: every spot, wherever it was heard.
+
+  If you've set other "where it was heard" filters, none of the three is highlighted.
+- **Showing: …** under the buttons spells out every filter in force (profile, bands, modes, sources, where it was heard, SNR, age). **Reset to recommended** goes back to: within 500 miles, every band 160–6 m, every mode except Unknown, every source, 10 minutes, and no SNR limit.
 - **Heard by** has one switch per source: **My WSJT-X** (stations your own radio decoded), **RBN** (Reverse Beacon Network skimmers) and **DX cluster** (spots posted by people, the only source of phone spots). Turn any combination on or off; it takes effect immediately and is saved like the other filters. Each switch has a light: **green** = spots arrived in the last 10 minutes, **amber** = connected or listening but no spots yet, **red** = reconnecting or failed, **grey** = turned off in Station settings → Feeds. Hover for the details and the time of the last spot.
 - **DX cluster spots and where the spotter is**: a cluster spot doesn't say where the person who posted it is, so DX Hunter finds out. That way your region and distance filters work for cluster spots too, and a spot posted from Arkansas doesn't show when you've picked Michigan and Ohio.
   - **US spotters** are looked up on [callook.info](https://callook.info), a free service built on public FCC licence data. Only the spotter's callsign is sent. Each callsign is looked up once and remembered for 30 days.

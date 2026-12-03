@@ -333,6 +333,7 @@ function chancePill(c) {
 const SOURCE_LABEL = { "WSJT-X": "My WSJT-X", RBN: "RBN", Cluster: "DX cluster" };
 function paintQuick() {
   const f = config.filters;
+  paintReach();
   document.querySelectorAll("[data-src]").forEach((b) => {
     b.classList.toggle("on", f.sources.includes(b.dataset.src));
     b.setAttribute("aria-pressed", String(f.sources.includes(b.dataset.src)));
@@ -372,6 +373,101 @@ async function applyQuick(change) {
   previous = null;
   await dashboard();
 }
+// ---- "Heard" presets and the plain summary of what's being filtered -------
+// Receiver geography reset: none of the "where it was heard" filters set.
+const ANYWHERE = {
+  radius: null,
+  regions: [],
+  countries: [],
+  continents: [],
+  zones: [],
+  allow: [],
+  cluster_any: true,
+};
+const REACH = {
+  mine: () => ({ ...ANYWHERE, sources: ["WSJT-X"] }),
+  near: () => ({ ...ANYWHERE, radius: 800, sources: config.sources }),
+  any: () => ({ ...ANYWHERE, sources: config.sources }),
+};
+function geoSet(f) {
+  return (
+    f.radius != null ||
+    f.regions.length ||
+    f.countries.length ||
+    f.continents.length ||
+    f.zones.length ||
+    f.allow.length
+  );
+}
+function reachOf(f) {
+  const all = config.sources.every((x) => f.sources.includes(x));
+  if (f.sources.length === 1 && f.sources[0] === "WSJT-X" && !geoSet(f)) return "mine";
+  if (!all) return "";
+  const otherGeo =
+    f.regions.length || f.countries.length || f.continents.length || f.zones.length || f.allow.length;
+  if (f.radius === 800 && !otherGeo) return "near";
+  if (!geoSet(f)) return "any";
+  return "";
+}
+function summarize(f) {
+  const parts = [f.profile];
+  const bands = config.bands.filter((b) => b !== "2m");
+  parts.push(
+    f.bands.length >= bands.length
+      ? "all bands"
+      : f.bands.length
+        ? f.bands.join(" ")
+        : "no bands!",
+  );
+  const all = Object.values(config.modes).flat();
+  const off = all.filter((m) => !f.modes.includes(m));
+  parts.push(
+    !off.length
+      ? "all modes"
+      : off.length <= 4
+        ? "all modes except " + off.join(", ")
+        : f.modes.length
+          ? f.modes.join(", ")
+          : "no modes!",
+  );
+  const src = config.sources.filter((x) => f.sources.includes(x)).map((x) => SOURCE_LABEL[x] || x);
+  parts.push(src.length === config.sources.length ? "every source" : "from " + src.join(" + "));
+  const where = [];
+  if (f.radius != null) where.push("within " + f.radius + " km");
+  if (f.regions.length) where.push("in " + f.regions.join(", "));
+  if (f.countries.length) where.push("countries " + f.countries.join(", "));
+  if (f.continents.length) where.push("continents " + f.continents.join(", "));
+  if (f.zones.length) where.push("CQ zone " + f.zones.join(", "));
+  if (f.allow.length) where.push("only " + f.allow.length + " chosen spotters");
+  parts.push(where.length ? "heard " + where.join(", ") + " (your decodes always show)" : "heard anywhere");
+  if (f.snr != null) parts.push("SNR ≥ " + f.snr + " dB");
+  if (f.lotw) parts.push("LoTW users only");
+  parts.push("last " + Math.round(f.age / 60) + " min");
+  return "Showing: " + parts.join(" · ");
+}
+function paintReach() {
+  const f = config.filters,
+    r = reachOf(f);
+  document.querySelectorAll("[data-reach]").forEach((b) => b.classList.toggle("on", b.dataset.reach === r));
+  $("filtersummary").querySelector("span").textContent = summarize(f);
+}
+on("reach", "click", (e) => {
+  const r = e.target.closest("[data-reach]")?.dataset.reach;
+  if (r) return applyQuick(REACH[r]());
+});
+on("resetfilters", "click", () =>
+  applyQuick({
+    ...REACH.near(),
+    bands: config.bands.filter((b) => b !== "2m"),
+    modes: Object.values(config.modes)
+      .flat()
+      .filter((m) => m !== "Unknown"),
+    age: 600,
+    snr: null,
+    lotw: false,
+  }),
+);
+
 // Connection lights on the Heard by switches: green = spots arriving in the
 // last 10 minutes, amber = connected/listening but nothing yet, red =
 // reconnecting or failed, grey = turned off in Station settings.

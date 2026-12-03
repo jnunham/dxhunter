@@ -28,6 +28,7 @@ class Guantanamo(unittest.TestCase):
         gtmo, usa = 105, CATALOG.resolve("K1ABC")
         self.assertEqual(CATALOG.resolve("KG4AB"), gtmo)  # 2-letter suffix
         self.assertEqual(CATALOG.resolve("KG4ABC"), usa)  # ordinary US call
+        self.assertEqual(CATALOG.resolve("KG4R"), usa)  # US Extra-class 2x1
         self.assertEqual(CATALOG.resolve("KG4AC"), gtmo)  # listed exactly
 
 
