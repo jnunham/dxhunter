@@ -154,6 +154,34 @@ def udp_socket(port, group="", iface=""):
         raise
 
 
+def sender(message, own=""):
+    """The callsign that transmitted a WSJT-X decode, or ValueError.
+
+    Handles:
+      CQ [DX|NA|POTA|...] CALL [GRID]     -> CALL   (also QRZ, DE CALL)
+      TO FROM [GRID|REPORT|RR73|73]       -> FROM
+      H1 RR73; H2 <FOX> REPORT            -> FOX    (DXpedition Fox/Hound:
+                                                    one transmission works
+                                                    two hounds at once)
+    Compound and hashed calls (<KH1/KH7Z>) have the brackets removed.
+    """
+    words = message.upper().replace("<", "").replace(">", "").split()
+    if len(words) < 2:
+        raise ValueError("Unrecognized message")
+    if len(words) >= 4 and words[1].endswith(";"):
+        # Fox/Hound multi-answer: "K1ABC RR73; W9XYZ <KH1/KH7Z> -08".
+        dx, first = words[3], words[2]
+    else:
+        dx, first = words[1], words[0]
+        if first in {"CQ", "QRZ"} and not CALL.fullmatch(dx) and len(words) >= 3:
+            dx = words[2]
+    if dx == "..." or not CALL.fullmatch(dx) or GRID.fullmatch(dx) or dx == own:
+        raise ValueError("No decoded DX callsign")
+    if not (first in {"CQ", "QRZ", "DE"} or CALL.fullmatch(first)):
+        raise ValueError("Nonstandard message")
+    return dx
+
+
 class Packet:
     def __init__(self, data):
         self.data = data
@@ -195,6 +223,7 @@ class Receiver(asyncio.DatagramProtocol):
             self.drop("WSJT-X", "Unconfigured sender IP", addr[0])
             return
         self.senders[addr[0]] = time.time()
+        message = ""
         try:
             p = Packet(data)
             magic, schema, kind = p.read("III")
@@ -237,20 +266,7 @@ class Receiver(asyncio.DatagramProtocol):
                 )
                 if not mode:
                     raise ValueError("Unsupported decode mode")
-                words = message.upper().replace("<", "").replace(">", "").split()
-                if len(words) < 2:
-                    raise ValueError("Unrecognized message")
-                dx = words[1]
-                if (
-                    words[0] in {"CQ", "QRZ"}
-                    and not CALL.fullmatch(dx)
-                    and len(words) >= 3
-                ):
-                    dx = words[2]
-                if not CALL.fullmatch(dx) or GRID.fullmatch(dx) or dx == call:
-                    raise ValueError("No decoded DX callsign")
-                if not (words[0] in {"CQ", "QRZ", "DE"} or CALL.fullmatch(words[0])):
-                    raise ValueError("Nonstandard message")
+                dx = sender(message, call)
                 if ms >= 86400000 or not hz:
                     raise ValueError("Invalid decode time or dial")
                 self.add(
@@ -267,8 +283,10 @@ class Receiver(asyncio.DatagramProtocol):
                 )
                 self.state["WSJT-X"] = "Receiving"
         except (ValueError, struct.error, UnicodeError) as exc:
+            # Keep the decoded text with the reason, so Inspect › rejected
+            # messages shows exactly which decode was set aside and why.
             self.drop(
                 "WSJT-X",
                 str(exc) if type(exc) is ValueError else "Malformed packet",
-                addr[0],
+                f"{addr[0]}: {message}" if message else addr[0],
             )
