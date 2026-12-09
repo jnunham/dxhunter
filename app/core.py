@@ -110,7 +110,7 @@ class Catalog:
         if call in self.exact:
             return self.exact[call]
         if "/" in call:
-            return None
+            return self.resolve_portable(call)
         # KG4 is Guantanamo Bay only with a two-letter suffix (KG4AB). KG4
         # with one letter (KG4R, a US Extra-class call) or three (KG4ABC) is
         # an ordinary US callsign; Big CTY leaves that rule to the program.
@@ -122,6 +122,39 @@ class Catalog:
                 for n in range(len(call), 0, -1)
                 if call[:n] in self.prefix
             ),
+            None,
+        )
+
+
+    # Suffixes that don't change the country: portable, mobile, QRP, a call
+    # area digit (W8ABC/4), lighthouse, etc.
+    PLAIN_SUFFIX = re.compile(r"P|M|QRP|QRPP|A|B|J|LH|R|T|\d")
+
+    def resolve_portable(self, call):
+        """Calls with a "/": the country prefix decides (6Y/W8ABC is Jamaica,
+        KH1/KH7Z is Baker & Howland); plain suffixes (/P, /QRP, /4) keep the
+        home country; /MM and /AM (at sea, in the air) count for no country."""
+        parts = [p for p in call.split("/") if p]
+        if any(p in {"MM", "AM"} for p in parts[1:]):
+            return None
+        parts = [p for i, p in enumerate(parts) if i == 0 or not self.PLAIN_SUFFIX.fullmatch(p)]
+        if len(parts) == 1:
+            return self.resolve(parts[0])
+        if len(parts) != 2:
+            return None
+        a, b = parts
+        # The prefix part is the one that is itself a known prefix (VP2V in
+        # W1AW/VP2V), else the shorter one (KH1/KH7Z, 9L/G4ABC); on a tie,
+        # the part after the slash (DL1ABC/OE: operating from Austria).
+        known = [p for p in (a, b) if p in self.prefix or p in self.exact]
+        if len(known) == 1:
+            pre = known[0]
+        else:
+            pre = a if len(a) < len(b) else b
+        if pre in self.exact:
+            return self.exact[pre]
+        return next(
+            (self.prefix[pre[:n]] for n in range(len(pre), 0, -1) if pre[:n] in self.prefix),
             None,
         )
 
