@@ -360,6 +360,28 @@
             <button class="primary">Save station settings</button>
           </div>
         </form>
+        <h3>DXpedition list</h3>
+        <div class="panel dxped">
+          <p class="hint">
+            If you run <b>DX Needed</b> (wavelog-dx-checker), DX Hunter can use the
+            stations from your latest ARRL DX Bulletin: their spots get a
+            <span class="dxtag">DXPED</span> tag, go to the top of the list, and
+            aren't hidden when they work away from the usual frequencies (where the
+            mode can only be guessed). In DX Needed, open
+            <b>Settings › DX Hunter link</b> and paste its address and key here.
+            Leave the address empty to turn this off.
+          </p>
+          <form id="dxpedform" class="grid two">
+            <label>Address
+              <input id="dxped_url" type="url" placeholder="http://192.168.1.10:8080/api/dxpeditions" autocomplete="off"></label>
+            <label>Key
+              <input id="dxped_key" type="password" autocomplete="off"></label>
+            <div class="actions tight">
+              <button class="primary">Save DXpedition list</button>
+            </div>
+          </form>
+          <p id="dxpedstate" class="hint"></p>
+        </div>
         <h3>Updates</h3>
         <div class="panel updates">
           <p id="version"></p>

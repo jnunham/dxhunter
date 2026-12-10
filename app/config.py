@@ -161,6 +161,13 @@ class StationUpdate(Model):
     lotw_password: str = Field("", max_length=256)
 
 
+class DxpedSource(Model):
+    """Where to read the DXpedition list (DX Needed's DX Hunter link)."""
+
+    url: str = Field("", max_length=500)
+    key: str = Field("", max_length=200)
+
+
 class Preset(Model):
     name: str = Field(min_length=1, max_length=64)
     filters: Filters

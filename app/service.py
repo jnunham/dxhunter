@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 
 from cryptography.fernet import Fernet
 
-from . import bootstrap, feeds, logbook, modes, odds, reference, spotters, wavelog
+from . import bootstrap, dxpeditions, feeds, logbook, modes, odds, reference, spotters, wavelog
 from .config import Filters, Station
 from .core import SOURCES, Catalog, evaluate
 from .feeds import Receiver, listen_cluster
@@ -86,6 +86,10 @@ class Service:
         self.nodes = self.db.get("nodes", {})
         self.lotw = set(self.db.get("lotw", []))
         self.refs = {}
+        # DXpedition list from DX Needed (dxpeditions.py).
+        self.dxped_trigger = asyncio.Event()
+        if self.db.get("dxped_url"):
+            self.refs["DXpedition list"] = self.dxped_summary()
         self.drops = Counter()
         self.raw = deque(maxlen=100)
         self.cache = None
@@ -187,6 +191,7 @@ class Service:
             "nodes": self.nodes if now - self.db.get("nodes_time", 0) < 86400 else {},
             "spotters": self.locator.grids(),
         }
+        cfg["dxpeditions"] = dxpeditions.active(self.db.get("dxped_list"))
         awards = self.snapshot["awards"] if self.snapshot else None
         result = evaluate(
             reversed(self.spots),
@@ -355,6 +360,37 @@ class Service:
                 log("reference_failed", name=name, error=type(exc).__name__)
                 await asyncio.sleep(900)
 
+    def dxped_summary(self):
+        data = self.db.get("dxped_list") or {}
+        n = len(dxpeditions.active(data))
+        when = self.db.get("dxped_time")
+        stamp = time.strftime("%b %d %H:%M", time.localtime(when)) if when else ""
+        return f"{n} on the air from {data.get('bulletin') or 'the latest bulletin'}" + (f" · read {stamp}" if stamp else "")
+
+    async def dxped_loop(self):
+        """Read the DXpedition list from DX Needed every 3 hours, and
+        straight away when its address or key is changed."""
+        while True:
+            url, cred = self.db.get("dxped_url"), self.db.get("dxped_credential")
+            if url and cred:
+                try:
+                    key = self.cipher.decrypt(cred.encode()).decode()
+                    data = await asyncio.to_thread(dxpeditions.fetch, url, key)
+                    self.db.put(dxped_list=data, dxped_time=time.time(), dxped_error="")
+                    self.refs["DXpedition list"] = self.dxped_summary()
+                    log("dxped_updated", stations=len(data["stations"]))
+                except Exception as exc:
+                    reason = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+                    self.db.put(dxped_error=reason)
+                    self.refs["DXpedition list"] = "Couldn't read · " + reason
+                    log("dxped_failed", error=reason)
+                self.cache = None
+            self.dxped_trigger.clear()
+            try:
+                await asyncio.wait_for(self.dxped_trigger.wait(), 3 * 3600)
+            except TimeoutError:
+                pass
+
     async def udp(self):
         port = int(os.environ.get("DXH_UDP_PORT", "2237"))
         while True:
@@ -416,6 +452,7 @@ class Service:
             self.refresh("lotw", 604800, reference.lotw_users),
             self.locator.run(),
             self.refresh("nodes", 3600, lambda: reference.nodes(self.countries)),
+            self.dxped_loop(),
         ]
         tasks.extend(
             listen_cluster(s, lambda: self.cfg, self.add, self.sources, self.drop)

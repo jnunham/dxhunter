@@ -7,7 +7,7 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
-from . import modes
+from . import dxpeditions, modes
 from .geo import region
 
 BANDS = {
@@ -237,7 +237,12 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
             reasons.append("Source disabled")
         if band not in filters["bands"]:
             reasons.append("Band disabled")
-        if s["mode"] not in filters["modes"]:
+        # A station from the DX bulletin's list (see dxpeditions.py).
+        dxped = dxpeditions.lookup(config.get("dxpeditions"), s["call"])
+        # DXpeditions often work off the usual frequencies, where the mode
+        # can only be guessed: don't hide them on a guess.
+        guessed = s.get("mode_est") or s["mode"] == "Unknown"
+        if s["mode"] not in filters["modes"] and not (dxped and guessed):
             reasons.append("Mode disabled")
         if filters["snr"] is not None and (
             s["snr"] is None or s["snr"] < filters["snr"]
@@ -270,6 +275,7 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
             distance=km,
             age=age,
             reasons=reasons,
+            dxped=dxped,
         )
         audit.append(s)
         if reasons:
@@ -293,7 +299,7 @@ def evaluate(spots, config, filters, awards, catalog, lotw, now):
         )
     visible = sorted(
         winners.values(),
-        key=lambda s: (s["source"] == "WSJT-X", s["time"]),
+        key=lambda s: (bool(s.get("dxped")), s["source"] == "WSJT-X", s["time"]),
         reverse=True,
     )
     return visible, counts, audit

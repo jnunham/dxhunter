@@ -218,7 +218,15 @@ function refreshPresets() {
     ...Object.keys(config.profiles),
   ]);
 }
+function paintDxped(d) {
+  if (!d) return;
+  $("dxped_url").value = d.url || "";
+  $("dxped_key").value = "";
+  $("dxped_key").placeholder = d.has_key ? "Stored · leave blank to keep" : "";
+  $("dxpedstate").textContent = d.url ? "Status: " + (d.state || "Waiting for the first read") : "Off.";
+}
 function setup() {
+  paintDxped(config.dxped);
   const f = $("filterform"),
     s = $("stationform");
   options(f.elements.profile, config.hunts);
@@ -318,6 +326,21 @@ function tr(values) {
     row.append(td);
   });
   return row;
+}
+function callCell(s) {
+  if (!s.dxped) return s.call;
+  // On the DX bulletin's list (DX Needed): tag it, with what the list says.
+  const span = el("span", s.call + " ");
+  const tag = el("span", "DXPED");
+  tag.className = "dxtag";
+  const p = s.dxped;
+  tag.title = [
+    "DXpedition from " + (p.bulletin || "the ARRL DX Bulletin") + (p.dxcc ? " · " + p.dxcc : ""),
+    p.start || p.end ? "Active " + (p.start || "?") + " to " + (p.end || "?") : "No dates given",
+    { new: "A new one for you", need_qsl: "Worked, still need the QSL", have: "You have this one" }[p.kind] || "",
+  ].filter(Boolean).join("\n");
+  span.append(tag);
+  return span;
 }
 function chancePill(c) {
   // Label only: a number here could be mistaken for a signal report.
@@ -643,7 +666,7 @@ function draw(d) {
     "spots",
     rows.map((s) =>
       tr([
-        s.call,
+        callCell(s),
         chancePill(s.chance),
         s.entity,
         s.khz.toFixed(2),
@@ -795,6 +818,17 @@ on("addreceiver", "click", () => receiver());
 on("addoverride", "click", () =>
   editRow("overrides", { callsign: "", entity: 291 }),
 );
+on("dxpedform", "submit", async () => {
+  const r = await api("dxpeditions", "PUT", {
+    url: $("dxped_url").value.trim(),
+    key: $("dxped_key").value.trim(),
+  });
+  $("dxped_key").value = "";
+  $("dxpedstate").textContent = "Status: " + r.state;
+  notice(r.state === "Off" ? "DXpedition list turned off." : "Saved. Reading the list…");
+  // Show the outcome of the first read.
+  setTimeout(async () => paintDxped((await api("settings")).dxped), 4000);
+});
 on("stationform", "submit", async () => {
   const f = $("stationform"),
     v = {};

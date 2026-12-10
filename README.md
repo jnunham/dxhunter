@@ -155,6 +155,16 @@ These are about the **station that heard the spot** (skimmer, cluster spotter or
 | Look up where US DX cluster spotters are | Places cluster spotters via callook.info so the "where it was heard" filters work for them. |
 | Verified receiver directory | Only for a receiver DX Hunter can't place itself (e.g. a local skimmer missing from the RBN list). |
 | DXCC callsign overrides | For a callsign put in the wrong country (DXpedition, portable): pick the right one. |
+| DXpedition list | Address and key from **DX Needed** ([wavelog-dx-checker](https://github.com/jnunham/wavelog-dx-checker)) › Settings › DX Hunter link. See *DXpeditions* below. |
+
+### DXpeditions
+
+DXpeditions often work away from the usual frequencies (Fox/Hound on 14.090 rather than 14.074, say). DX Hunter handles them like this:
+
+- **Your own WSJT-X** decodes them on any frequency your radio is on, Fox/Hound included.
+- **The RBN** can't help: skimmers only decode FT8 on the standard frequencies.
+- **The DX cluster** is the main source. A spot comment that mentions Fox/Hound (F/H, FOX, SuperFox) counts as FT8. Without a mode in the comment, DX Hunter guesses from the band plan and marks the guess with "?".
+- **With the DXpedition list** (from DX Needed, which reads the weekly ARRL DX Bulletin), spots of the stations in the latest bulletin, during their activity dates, get a **DXPED** tag and go to the top of the list. They're never hidden by the Modes filter when their mode was only guessed or is unknown. The list is read every 3 hours, and straight away when you save the address or key; its status shows under *Reference data* in Inspect. Your hunting profile still decides whether they're needed.
 
 ## What the counts mean
 

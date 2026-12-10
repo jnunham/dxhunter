@@ -12,8 +12,9 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
-from . import geo, logbook, modes, updates, wavelog
+from . import dxpeditions, geo, logbook, modes, updates, wavelog
 from .config import (
+    DxpedSource,
     Filters,
     LotwTest,
     Preset,
@@ -178,6 +179,11 @@ async def settings(s=Depends(admin)):
         profiles=s.presets,
         has_key=bool(s.db.get("credential")),
         has_lotw=bool(s.db.get("lotw_credential")),
+        dxped=dict(
+            url=s.db.get("dxped_url", ""),
+            has_key=bool(s.db.get("dxped_credential")),
+            state=s.refs.get("DXpedition list", ""),
+        ),
         bands=list(BANDS),
         sources=SOURCES,
         hunts=PROFILES,
@@ -231,6 +237,31 @@ def apply_station(s, cfg, key, lotw_password=""):
 async def station(body: StationUpdate, s=Depends(admin)):
     apply_station(s, body.station.model_dump(), body.key, body.lotw_password)
     return {"saved": True}
+
+
+@app.put("/api/dxpeditions")
+async def dxped_source(body: DxpedSource, s=Depends(admin)):
+    """Save (or, with an empty address, turn off) the DXpedition list link."""
+    url = body.url.strip()
+    if not url:
+        s.db.put(dxped_url="", dxped_credential="", dxped_list=None, dxped_error="")
+        s.refs.pop("DXpedition list", None)
+        s.cache = None
+        return {"saved": True, "state": "Off"}
+    try:
+        dxpeditions.check_url(url)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    key = body.key.strip()
+    if not key and (url != s.db.get("dxped_url") or not s.db.get("dxped_credential")):
+        raise HTTPException(422, "Paste the key from DX Needed › Settings › DX Hunter link")
+    updates = {"dxped_url": url}
+    if key:
+        updates["dxped_credential"] = s.cipher.encrypt(key.encode()).decode()
+    s.db.put(**updates)
+    s.refs["DXpedition list"] = "Reading…"
+    s.dxped_trigger.set()
+    return {"saved": True, "state": "Reading…"}
 
 
 @app.put("/api/filters")
