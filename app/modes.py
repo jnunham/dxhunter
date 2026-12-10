@@ -121,8 +121,14 @@ def from_adif(mode, submode=""):
     return canonical(submode) or canonical(mode) or "Unknown"
 
 
+# DXpeditions in Fox/Hound (or SuperFox) mode are FT8, wherever they are.
+_FOX = re.compile(r"(?<![A-Z0-9])(?:F/H|FH|FOX/HOUND|FOX|HOUND|SUPER ?FOX)(?![A-Z0-9])")
+
+
 def from_comment(text):
     """First mode named in a DX cluster / RBN comment, or None."""
+    if _FOX.search((text or "").upper()):
+        return "FT8"
     for word in _WORD.findall((text or "").upper()):
         m = ALIASES.get(word)
         if m:

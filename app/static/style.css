@@ -769,3 +769,7 @@ label.check .help {
   padding: 3px 10px;
   font-size: 12px;
 }
+
+/* DXpedition from the DX bulletin's list. */
+.dxtag { display: inline-block; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; padding: 0.05rem 0.35rem;
+  border-radius: 0.25rem; background: #ffb000; color: #1a1200; vertical-align: 1px; }
