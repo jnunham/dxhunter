@@ -1,3 +1,4 @@
+import { bandColor } from "./colors.js";
 import { el } from "./ui.js";
 
 function callCell(s) {
@@ -34,6 +35,11 @@ export function renderSpots(body, spots, labels) {
     const key = JSON.stringify([s.call, s.band, s.mode]);
     const row = old.get(key) || el("tr");
     old.delete(key);
+    row.tabIndex = 0;
+    row.classList.toggle("watched", !!s.watched);
+    row.classList.toggle("local", s.source === "WSJT-X");
+    row.setAttribute("aria-label", "Details for " + s.call + " " + s.band + " " + s.mode);
+    row.style.setProperty("--band", bandColor(s.band));
     const values = [
       JSON.stringify(s.dxped), JSON.stringify(s.chance), s.entity,
       s.khz.toFixed(2), s.band, s.mode_est ? s.mode + "?" : s.mode,

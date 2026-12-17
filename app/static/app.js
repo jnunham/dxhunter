@@ -1,3 +1,4 @@
+import { desk, present, previewFilters } from "./desk.js";
 import { $, el, api } from "./ui.js";
 import { updates } from "./updates.js";
 import { options, chips, mark, checked, modeChips } from "./controls.js";
@@ -246,6 +247,7 @@ function paintQuick() {
       n = list.filter((m) => f.modes.includes(m)).length;
     // Green when any of its modes is shown (e.g. Phone with just SSB).
     b.classList.toggle("on", n > 0);
+    b.setAttribute("aria-pressed", String(n > 0));
     const noFeed =
       config.needs_cluster.includes(b.dataset.modegroup) &&
       !config.station.feeds.includes("Cluster");
@@ -489,12 +491,12 @@ function setupQuick() {
 function when(t) {
   return t ? new Date(t * 1000).toLocaleString() : "Never";
 }
-function beep() {
+function beep(hz = 740) {
   const osc = audio.createOscillator(),
     gain = audio.createGain();
   osc.connect(gain);
   gain.connect(audio.destination);
-  osc.frequency.value = 740;
+  osc.frequency.value = hz;
   gain.gain.setValueAtTime(0.08, audio.currentTime);
   gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.2);
   osc.start();
@@ -512,8 +514,6 @@ function draw(d) {
       return n;
     }),
   );
-  $("progress").value = Math.min(100, d.stats?.confirmed || 0);
-  $("goal").textContent = (d.stats?.confirmed ?? "—") + " / 100";
   const locations = Object.entries(d.stations || {})
     .map(([id, n]) => n + " (#" + id + ")")
     .join(", ");
@@ -536,14 +536,15 @@ function draw(d) {
     d.visible +
     " opportunities" +
     (d.visible > 250 ? " · newest 250 shown" : "");
-  const rows =
+  let rows =
     $("sort").value === "chance"
       ? [...d.spots].sort(
           (a, b) => (b.chance?.score ?? -1) - (a.chance?.score ?? -1),
         )
       : d.spots;
+  rows = present(d, rows, previous ? (audio ? beep : () => {}) : null);
   renderSpots($("spots"), rows, SOURCE_LABEL);
-  $("empty").hidden = d.spots.length > 0;
+  $("empty").hidden = rows.length > 0;
   $("empty").textContent =
     !d.stats && d.profile !== "All spots"
       ? "Award hunting needs your log: choose a logbook in Station settings (Wavelog, LoTW or an ADIF file)."
@@ -580,22 +581,7 @@ function draw(d) {
   $("refs").textContent = Object.entries(d.references)
     .map(([k, v]) => k + " · " + v)
     .join("  |  ");
-  const current = new Set(
-    d.spots.map((s) =>
-      d.profile === "Band-specific DXCC needed"
-        ? s.dxcc + "/" + s.band
-        : s.dxcc,
-    ),
-  );
-  if (
-    audio &&
-    previous &&
-    d.sync === "Current" &&
-    d.profile !== "All spots" &&
-    [...current].some((k) => !previous.has(k))
-  )
-    beep();
-  previous = current;
+  previous = true;
 }
 async function dashboard() {
   draw(await api("dashboard"));
@@ -632,14 +618,16 @@ function show(name) {
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  if (name === "filters") previewFilters(filters, setFilters);
   if (name === "inspect") inspect().catch((e) => notice(e.message));
 }
 document
   .querySelectorAll("[data-tab]")
   .forEach((b) => (b.onclick = () => show(b.dataset.tab)));
 on("filterform", "submit", async () => {
-  config.filters = filters();
-  await api("filters", "PUT", config.filters);
+  const next = filters();
+  await api("filters", "PUT", next);
+  config.filters = next;
   paintQuick();
   previous = null;
   show("dashboard");
@@ -833,6 +821,7 @@ async function poll() {
     config = await api("settings");
     setup();
     setupQuick();
+    desk(() => config, applyQuick, dashboard, notice);
     updates();
     await poll();
     setInterval(poll, 5000);

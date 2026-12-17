@@ -38,12 +38,20 @@ class View:
     counts: dict
     audit: list
     stats: dict | None
+    awards: dict | None
     detailed: tuple | None = None
 
     def details(self, catalog):
         index = odds.build_index(self.spots, self.config, catalog, self.now)
-        rows = [dict(row, chance=odds.chance(row, index, catalog, self.now))
-                for row in self.visible[:250]]
+        rows = []
+        for row in self.visible[:250]:
+            code = row["dxcc"]
+            award = (self.awards or {}).get(str(code))
+            state = ("Unknown" if self.awards is None or not code else
+                     "Not worked" if not award else
+                     "Confirmed" if award["confirmed"] else "Worked")
+            rows.append(dict(row, chance=odds.chance(row, index, catalog, self.now),
+                             position=catalog.where.get(code), award=state))
         return rows, source_summary(self.audit, self.filters)
 
 
@@ -60,7 +68,7 @@ def build(now, spots, config, filters, awards, catalog, lotw, prepared):
         confirmed = sum(a["confirmed"] for a in active)
         stats = dict(worked=len(active), confirmed=confirmed,
                      unconfirmed=len(active) - confirmed, atno=len(catalog.names) - len(active))
-    return View(now, spots, config, filters, visible, counts, audit, stats), missing
+    return View(now, spots, config, filters, visible, counts, audit, stats, awards), missing
 
 
 class Snapshots:

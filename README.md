@@ -282,3 +282,13 @@ Use the station login over HTTPS for both read-only endpoints. They apply the cu
 - `GET /api/v1/opportunities/stream?limit=12` sends the same JSON in server-sent events every three seconds. Each event replaces the previous display. Reconnect after a disconnect.
 
 From the repository root with the test requirements installed, run `python -m benchmarks.display` to simulate five displays and a 12,000-report history on loopback. Supply a QTHClock executable as the final argument to check the Go client too. The benchmark uses a temporary station with live feeds disabled. Run `python -m benchmarks.spots` to time filtering and scoring separately.
+
+## Working from the dashboard
+
+Select any opportunity or press Enter on its row for the chance explanation, receiver details, recent reports, award status and station links. The phone layout shows the same opportunities as cards. **Feeds** shows the last reported activity and a route to Diagnostics.
+
+**Filters** previews matches before you apply changes. Hunt profile, saved filters, signal threshold and band shortcuts change the station filters. Watched-only and DXpedition quick views further narrow this browser's displayed results. Select **Show all matches** to clear a local view and stop following a paired band.
+
+Under **Watches**, add a callsign or choose an entity, band/entity pair, mode or expeditions from a station's details. Watch rules are shared on this station. Visual alerts apply to the displayed dashboard feed (at most 250 opportunities) while the dashboard is polling. Enable audio for sounds. Quiet hours use local time. Alert preferences, cooldown duration, the confirmed goal and companion URL belong to this browser. Automatic goals advance in steps of 25 after 100 confirmed.
+
+For two-way links, enter your trusted QTHClock web URL in Watches, and the trusted DX Hunter web URL under Display in QTHClock. Do not put credentials in these addresses. Open a station with **Show on QTHClock**. Enable **Follow band** to narrow results to the band inferred by the linked clock tab. This does not tune the radio or change shared filters. Results refresh after the logbook syncs.
