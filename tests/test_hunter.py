@@ -296,6 +296,32 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertIn("chance", full["spots"][0])
         self.assertEqual(data["spots"][0]["call"], full["spots"][0]["call"])
 
+    async def test_preview_and_watches(self):
+        self.store.filters = Filters(profile="All spots").model_dump()
+        self.store.add(dict(spot(), time=time.time()))
+        preview = "/api/filters/preview"
+        watch = "/api/v1/opportunities/watchlist"
+        self.assertEqual((await self.client.post(preview, json={}, auth=None)).status_code, 401)
+        self.assertEqual((await self.client.put(watch, json={"rules": []}, auth=None)).status_code, 401)
+        filters = dict(self.store.filters, bands=["40m"])
+        self.assertEqual((await self.client.post(preview, json=filters)).json()["visible"], 0)
+        self.assertIn("20m", self.store.filters["bands"])
+        for rule in ("call:JA1XYZ", "entity:339", "band:339:20m", "mode:FT8"):
+            result = await self.client.put(watch, json={"rules": [rule]})
+            self.assertEqual(result.status_code, 200)
+            current = (await self.client.get("/api/v1/opportunities")).json()
+            self.assertTrue(current["spots"][0]["watched"])
+        full = (await self.client.get("/api/dashboard")).json()
+        self.assertEqual(full["watches"], ["mode:FT8"])
+        self.assertNotIn("reports", full["spots"][0])
+        url = "/api/reports?call=JA1XYZ&band=20m&mode=FT8"
+        self.assertEqual((await self.client.get(url, auth=None)).status_code, 401)
+        self.assertEqual((await self.client.get(url)).json()[0][0], "W9RX")
+        self.assertEqual(len(full["spots"][0]["position"]), 2)
+        await self.client.put(watch, json={"rules": []})
+        current = (await self.client.get("/api/v1/opportunities")).json()
+        self.assertNotIn("watched", current["spots"][0])
+
     async def test_inflight_invalidation(self):
         import threading
         from app import snapshots

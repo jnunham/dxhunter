@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#101918" />
     <title>DX Hunter · Station console</title>
     <link rel="stylesheet" href="/assets/style.css" />
-    <script src="/assets/app.js" type="module"></script>
+    <link rel="stylesheet" href="/assets/console.css"><script src="/assets/app.js" type="module"></script>
   </head>
   <body>
     <header>
@@ -26,27 +26,23 @@
     <main>
       <p id="notice" role="status" hidden></p>
       <section id="dashboard">
-        <div class="heading">
-          <div>
-            <small>AWARD TRACKING</small>
-            <h1>DXCC overview</h1>
-          </div>
+        <div class="overview">
+          <div id="metrics"></div>
+          <div class="progress"><strong id="target">DXCC goal</strong>
+            <progress max="100" value="0" id="progress"></progress><span id="goal"></span></div>
           <button id="sync">Sync logbook</button>
-        </div>
-        <div id="metrics"></div>
-        <div class="progress">
-          <strong>First 100 confirmed</strong
-          ><progress max="100" value="0" id="progress"></progress
-          ><span id="goal">— / 100</span>
+          <button id="health">Feeds</button>
         </div>
         <div class="syncinfo" id="syncinfo"></div>
-        <div class="heading second">
-          <div>
-            <small>ON AIR</small>
-            <h2>Live opportunities</h2>
-          </div>
+        <div class="desk">
+          <h1>Live opportunities</h1>
+          <select id="profileQuick" aria-label="Hunting profile"></select>
+          <select id="presetQuick" aria-label="Quick filters"></select>
+          <button id="moreFilters" aria-expanded="false">Quick filters</button>
+          <button id="alerts">Watches</button>
           <button id="audio" aria-pressed="false">Enable audio</button>
         </div>
+        <div id="quickBox">
         <div class="quick">
           <div class="seg" id="reach" role="group" aria-label="Heard where">
             <span>Heard</span
@@ -73,6 +69,7 @@
             </select></label
           >
         </div>
+        </div>
         <p class="filtersummary" id="filtersummary">
           <span></span
           ><button type="button" id="resetfilters" title="Within 500 miles, all bands 160–6 m, all modes except Unknown, every source, 10-minute age, no SNR limit. Keeps your hunting profile.">
@@ -80,7 +77,7 @@
         </p>
         <div class="panel">
           <div class="bar">
-            <strong id="hunt">ATNO</strong><span id="result"></span>
+            <strong id="hunt">ATNO</strong><span id="result"></span><button id="clearView" hidden>Show all matches</button>
           </div>
           <div class="scroll">
             <table>
@@ -136,9 +133,12 @@
               ></label
             >
           </div>
-          <h3>2 · Which spots to show</h3>
+          <h3>2 · Bands, modes and sources</h3>
           <div class="panel fields">
             <div class="wide" id="chips"></div>
+          </div>
+          <h3>3 · Signal quality and age</h3>
+          <div class="panel fields">
             <label
               >Maximum age (seconds)<input
                 name="age"
@@ -163,7 +163,7 @@
               ></label
             >
           </div>
-          <h3>3 · Where the spot was heard</h3>
+          <h3>4 · Receiver geography</h3>
           <p class="hint intro">
             These are about the <b>station that heard the spot</b> (an RBN
             skimmer, a person on the DX cluster, or your own WSJT-X), not the DX
@@ -205,7 +205,11 @@
                 >Only spots heard in these CQ zones (Michigan and Ohio are zone
                 4). Blank = any.</span
               ></label
-            ><label
+            >
+          </div>
+          <h3>5 · Spotter lists</h3>
+          <div class="panel fields">
+            <label
               >Only these spotters<input
                 name="allow"
                 placeholder="Comma-separated calls"
@@ -225,7 +229,7 @@
             >
           </div>
           <div class="actions">
-            <button class="primary">Apply filters</button
+            <output id="preview" aria-live="polite"></output><button type="button" id="restore">Reset edits</button><button class="primary">Apply filters</button
             ><input
               id="presetname"
               placeholder="Name for these filters"
@@ -436,5 +440,10 @@
       </section>
     </main>
     <footer>DX Hunter</footer>
+  <dialog id="sheet" aria-labelledby="sheetTitle">
+      <form method="dialog"><button aria-label="Close" class="close">×</button></form>
+      <h2 id="sheetTitle"></h2><div id="content"></div>
+    </dialog>
+    <div id="signal" role="status" hidden></div>
   </body>
 </html>

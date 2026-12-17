@@ -23,7 +23,7 @@ from .config import (
     StationUpdate,
     WavelogTest,
 )
-from .core import BANDS, PROFILES, SOURCES, center, distance
+from .core import evaluate, BANDS, PROFILES, SOURCES, center, distance
 from .integration import integration_routes
 from .feeds import CLUSTERS
 from .service import ASSETS, Service, log as log_event
@@ -265,6 +265,17 @@ async def dxped_source(body: DxpedSource, s=Depends(admin)):
     return {"saved": True, "state": "Reading…"}
 
 
+@app.post("/api/filters/preview")
+async def preview(body: Filters, s=Depends(admin)):
+    view = await s.views.get(s)
+    awards = s.snapshot["awards"] if s.snapshot else None
+    rows, _, _ = await asyncio.to_thread(
+        evaluate, view.spots, view.config, body.model_dump(), awards,
+        s.catalog, s.lotw, view.now
+    )
+    return {"visible": len(rows)}
+
+
 @app.put("/api/filters")
 async def filters(body: Filters, s=Depends(admin)):
     value = body.model_dump()
@@ -295,12 +306,27 @@ async def sync(s=Depends(admin)):
 app.include_router(integration_routes(admin))
 
 
+@app.get("/api/reports")
+async def reports(call: str, band: str, mode: str, s=Depends(admin)):
+    """Newest eight receiver reports for the selected opportunity."""
+    view = await s.views.get(s)
+    samples = []
+    for row in view.audit:
+        if (row["call"] == call and row["band"] == band and row["mode"] == mode
+                and row["age"] <= view.filters["age"]):
+            samples.append([row["spotter"], row["snr"], row["time"]])
+            if len(samples) == 8:
+                break
+    return samples
+
+
 @app.get("/api/dashboard")
 async def dashboard(s=Depends(admin)):
     view = await s.views.get(s, details=True)
     rows, summary = view.detailed
     snap = s.snapshot
     return dict(
+        watches=s.db.get("watches", []),
         spots=rows,
         visible=len(view.visible),
         stats=view.stats,

@@ -1,0 +1,116 @@
+:root { --bg:#0a111b; --panel:#111d2a; --line:#293c50; --muted:#aec3d6; --ink:#eef6ff; --mint:#76e0bc; font-family:system-ui,"Segoe UI",sans-serif }
+body {font-variant-numeric:tabular-nums}
+header,nav,main,footer {padding-inline:clamp(12px,2vw,40px)}
+header {height:52px;background:#101b28;gap:18px}
+nav {gap:1.25rem}
+nav button {padding:9px 0;font-size:14px}
+main {padding-top:14px}
+button,select,input {font:inherit;font-size:14px;background:#162436;border-color:#344961}
+button:focus-visible,select:focus-visible,tr:focus-visible,summary:focus-visible {outline:2px solid var(--mint);outline-offset:-2px}
+.overview,.desk,.overview #metrics {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.overview #metrics {margin:0;gap:0;flex:1}
+.overview .metric,.overview .metric:first-child {border:0;border-radius:0;padding:3px 14px;background:transparent;display:flex;align-items:baseline;gap:8px;border-right:1px solid var(--line)}
+.overview .metric:first-child {padding-left:0}
+.overview .metric b {font-size:21px;letter-spacing:-.4px;margin:0}
+.overview .metric span {font-size:13px}
+.overview .metric:last-child b {color:#ffda70}
+.overview .progress {margin:0;padding:0;display:flex;gap:10px;font-size:13px;align-items:center}
+.overview progress {width:7vw}
+.overview button,.desk button,.desk select {padding:7px 11px}
+.syncinfo {margin-top:2px}
+.desk {padding:12px 0}
+.desk h1 {font-size:clamp(20px,2vw,28px);margin:0 auto 0 0;letter-spacing:-.04em}
+.desk select {width:auto;max-width:225px}
+.desk #alerts {color:#ffda70}
+#quickBox[hidden], [hidden] {display:none!important}
+.quick {gap:6px 18px;margin-bottom:6px}
+.seg button {padding:4px 9px}
+.seg button.on {background:#143a38;color:#9bf5d1;border-color:#337c69}
+.seg button.on[data-light=live] .dot {background:var(--mint)}
+.sort select {padding:4px 9px}
+.filtersummary {margin:5px 0 9px;font-size:12px}
+#dashboard .bar {padding:7px 14px;background:#172639;gap:14px}
+#result {margin-left:auto}
+#clearView {padding:2px 8px}
+#dashboard th,#dashboard td {padding:8px 10px}
+#dashboard th {background:#0f1925;font-size:12px;position:sticky;top:0;z-index:1}
+#dashboard .scroll {max-height:75vh}
+#spots tr {cursor:pointer;transition:background .14s}
+#spots tr:hover,#spots tr:focus {background:#203348}
+#spots td:first-child {color:#f4f9ff;font-size:15px}
+#spots td:nth-child(4),#spots td:nth-child(11),.report {font-family:Consolas,monospace}
+#spots td:nth-child(5) {color:var(--band);font-weight:700}
+#spots .watched td:first-child::before {content:"★ ";color:#ffda70}
+#spots .local {box-shadow:inset 3px 0 var(--mint)}
+#spots .local td:first-child {color:var(--mint)}
+#sheet {margin:0 0 0 auto;width:min(450px,100vw);height:100dvh;max-height:none;max-width:none;background:var(--panel);color:var(--ink);border:0;border-left:1px solid var(--line);padding:24px}
+#sheet::backdrop {background:#020710aa}
+#sheet h2 {font-size:26px;margin:0 0 18px}
+#sheet h3 {font-size:15px;margin:22px 0 10px}
+#sheet p {font-size:14px;line-height:1.5;margin:7px 0}
+#sheet button,#sheet a {display:inline-block;margin:4px;padding:9px 12px}
+#sheet .close {float:right;font-size:20px}
+#sheet a {color:var(--mint)}
+#sheet label {display:flex;margin:14px 0;gap:10px;align-items:center;justify-content:space-between}
+#sheet input:not([type=checkbox]) {width:54%}
+.report {border-bottom:1px solid var(--line);padding:7px 0;white-space:pre}
+#filterform summary {padding:16px 0;cursor:pointer;font-weight:650}
+#filterform .actions {position:sticky;bottom:0;background:var(--bg);padding:14px 0;border-top:1px solid var(--line);z-index:2}
+#preview {font-weight:650;color:var(--mint)}
+#signal {position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:8;background:#ffda70;color:#0a111b;font-weight:700;padding:12px 24px;border-radius:12px}
+@media(max-width:1050px){
+  #dashboard table,#spots {display:block;width:100%}
+  #dashboard thead {display:none}
+  #dashboard .scroll {max-height:none;overflow:visible}
+  #spots {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:10px;padding:10px}
+  #spots tr {display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;background:#162536;padding:12px;gap:6px;border:1px solid var(--line);border-radius:10px;white-space:normal}
+  #dashboard #spots td {border:0;padding:0;display:block;align-self:center;overflow-wrap:anywhere}
+  #spots td:first-child {grid-column:1/4;font-size:19px}
+  #spots td:nth-child(2),#spots td:nth-child(11) {text-align:right}
+  #spots td:nth-child(3) {grid-column:1/-1;color:var(--muted)}
+  #spots td:nth-child(4)::after {content:" kHz";font-size:10px;color:var(--muted)}
+  #spots td:nth-child(4) {grid-column:1/3}
+  #dashboard #spots td:is(:nth-child(7),:nth-child(8),:nth-child(10)) {display:none}
+  #spots td:nth-child(12) {grid-column:2/4;grid-row:4;color:var(--muted);font-size:12px}
+  #spots td:nth-child(11) {grid-column:4;grid-row:4}
+  #spots td:nth-child(9) {grid-column:1;grid-row:4}
+}
+@media(max-width:760px){
+  header {gap:9px;height:50px}
+  header time {font-size:11px;margin-left:auto}
+  .brand {font-size:17px;gap:6px}
+  .mark {font-size:22px}
+  nav {gap:12px;justify-content:space-between}
+  nav button {font-size:12px;min-height:42px}
+  main {padding-top:8px}
+  .overview {gap:6px}
+  .overview #metrics {flex:1 0 100%;display:grid;grid-template-columns:repeat(4,1fr)}
+  .overview .metric,.overview .metric:first-child {display:block;text-align:center;padding:0 2px}
+  .overview .metric b {font-size:18px}
+  .overview .metric span {font-size:11px}
+  .overview .progress {flex:1;font-size:11px;gap:4px}
+  .overview button,.desk button {font-size:12px;padding:6px;min-height:36px}
+  .syncinfo {font-size:11px}
+  .desk {gap:6px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .desk h1 {grid-column:1/3}
+  .desk #audio {grid-column:3;grid-row:1}
+  .desk select {min-width:0;width:100%;max-width:none;padding:8px;font-size:13px}
+  .desk #profileQuick {grid-column:1/3}
+  .desk #presetQuick {grid-column:1/3}
+  .desk #moreFilters {grid-row:2;grid-column:3}
+  .filtersummary span {font-size:11px}
+  .filtersummary {margin-top:0}
+  .quick button {min-height:38px}
+  #filterform .actions {flex-wrap:wrap}
+}
+
+#filterform input,#filterform select {min-width:0}
+#sheet .report {font-variant-numeric:tabular-nums}
+@media(max-width:500px){
+  #filterform .actions {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  #filterform .actions button {font-size:12px;padding:8px 4px}
+  #preview {grid-column:1/-1}
+  #filterform .actions input {width:100%}
+  #sheet {padding:16px}
+  #sheet button {font-size:14px}
+}
