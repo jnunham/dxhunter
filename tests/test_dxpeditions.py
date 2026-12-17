@@ -67,6 +67,7 @@ class FetchTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.srv.shutdown()
+        cls.srv.server_close()
 
     def test_reads_the_list(self):
         self.assertEqual(dxpeditions.fetch(self.base + "/api/dxpeditions", "good")["bulletin"], "ARLD049")
