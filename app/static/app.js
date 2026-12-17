@@ -1,10 +1,7 @@
-"use strict";
-const $ = (id) => document.getElementById(id);
-const el = (tag, text) => {
-  const n = document.createElement(tag);
-  if (text != null) n.textContent = text;
-  return n;
-};
+import { $, el, api } from "./ui.js";
+import { updates } from "./updates.js";
+import { options, chips, mark, checked, modeChips } from "./controls.js";
+import { renderSpots, tickAges } from "./spots.js";
 const clear = (id, nodes) => $(id).replaceChildren(...nodes);
 const split = (value) =>
   value
@@ -38,25 +35,6 @@ function notice(message, { stay = false } = {}) {
     }, 600);
   }, quiet ? 4000 : 10000);
 }
-async function api(path, method = "GET", body) {
-  const response = await fetch("/api/" + path, {
-    method,
-    headers: { "Content-Type": "application/json", "X-DX-Hunter": "1" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (response.status === 409) {
-    location.href = "/setup";
-    throw Error("Setup required");
-  }
-  if (!response.ok) {
-    let detail;
-    try {
-      detail = (await response.json()).detail;
-    } catch {}
-    throw Error(detail || "Station request failed (" + response.status + ")");
-  }
-  return response.json();
-}
 function on(id, event, fn) {
   $(id).addEventListener(event, async (e) => {
     e.preventDefault();
@@ -66,81 +44,6 @@ function on(id, event, fn) {
       notice(err.message);
     }
   });
-}
-function options(select, values) {
-  select.replaceChildren(...values.map((v) => new Option(v, v)));
-}
-function chips(root, name, values, labels = {}, help = "", legend = "") {
-  const field = el("fieldset"),
-    group = el("div");
-  group.className = "choices";
-  field.append(el("legend", legend || name[0].toUpperCase() + name.slice(1)), group);
-  if (help) {
-    const p = el("p", help);
-    p.className = "help";
-    field.append(p);
-  }
-  values.forEach((v) => {
-    const label = el("label"),
-      input = el("input");
-    input.type = "checkbox";
-    input.name = name;
-    input.value = v;
-    label.append(input, document.createTextNode(labels[v] || v));
-    group.append(label);
-  });
-  $(root).append(field);
-}
-// Modes, grouped (CW, Phone, WSJT-X modes...). A group's name toggles all
-// of its modes; each mode can also be ticked on its own.
-function modeChips(root, groups, selected) {
-  const field = el("fieldset");
-  field.className = "modegroups";
-  field.append(el("legend", "Modes"));
-  for (const [group, list] of Object.entries(groups)) {
-    const row = el("div"),
-      head = el("button", group),
-      box = el("div");
-    row.className = "modegroup";
-    head.type = "button";
-    head.className = "grouphead";
-    head.title =
-      "Tick or untick every " + group + " mode. Spots come from " +
-      (config.mode_from?.[group] || "any source") + ".";
-    box.className = "choices";
-    for (const v of list) {
-      const label = el("label"),
-        input = el("input");
-      input.type = "checkbox";
-      input.name = "modes";
-      input.value = v;
-      input.checked = !!selected?.includes(v);
-      label.append(input, document.createTextNode(v));
-      box.append(label);
-    }
-    head.onclick = () => {
-      const boxes = [...box.querySelectorAll("input")];
-      const on = !boxes.every((b) => b.checked);
-      boxes.forEach((b) => (b.checked = on));
-    };
-    row.append(head, box);
-    field.append(row);
-  }
-  const note = el("p", "RBN skimmers decode CW, RTTY, FT8 and FT4 only. Phone and image spots come from people on a DX cluster, so they need the DX cluster turned on.");
-  note.className = "hint";
-  field.append(note);
-  $(root).append(field);
-}
-function mark(form, name, values) {
-  form
-    .querySelectorAll('input[name="' + name + '"]')
-    .forEach((i) => (i.checked = values.includes(i.value)));
-}
-function checked(form, name) {
-  return Array.from(
-    form.querySelectorAll('input[name="' + name + '"]:checked'),
-    (i) => i.value,
-  );
 }
 function setFilters(v) {
   const f = $("filterform");
@@ -231,7 +134,7 @@ function setup() {
     s = $("stationform");
   options(f.elements.profile, config.hunts);
   chips("chips", "bands", config.bands, {}, "Spots on bands you untick are hidden.");
-  modeChips("chips", config.modes, []);
+  modeChips("chips", config.modes, [], config.mode_from);
   chips(
     "chips",
     "sources",
@@ -327,29 +230,6 @@ function tr(values) {
   });
   return row;
 }
-function callCell(s) {
-  if (!s.dxped) return s.call;
-  // On the DX bulletin's list (DX Needed): tag it, with what the list says.
-  const span = el("span", s.call + " ");
-  const tag = el("span", "DXPED");
-  tag.className = "dxtag";
-  const p = s.dxped;
-  tag.title = [
-    "DXpedition from " + (p.bulletin || "the ARRL DX Bulletin") + (p.dxcc ? " · " + p.dxcc : ""),
-    p.start || p.end ? "Active " + (p.start || "?") + " to " + (p.end || "?") : "No dates given",
-    { new: "A new one for you", need_qsl: "Worked, still need the QSL", have: "You have this one" }[p.kind] || "",
-  ].filter(Boolean).join("\n");
-  span.append(tag);
-  return span;
-}
-function chancePill(c) {
-  // Label only: a number here could be mistaken for a signal report.
-  const pill = el("span", c ? c.label : "—");
-  pill.className = "chance " + (c?.score == null ? "" : c.label);
-  if (c) pill.title = c.reasons.join("\n");
-  return pill;
-}
-
 // ---- quick controls: heard by, bands, sort ---------------------------------
 // Each spot source is its own switch, with a light showing whether it is
 // connected and receiving.
@@ -662,25 +542,7 @@ function draw(d) {
           (a, b) => (b.chance?.score ?? -1) - (a.chance?.score ?? -1),
         )
       : d.spots;
-  clear(
-    "spots",
-    rows.map((s) =>
-      tr([
-        callCell(s),
-        chancePill(s.chance),
-        s.entity,
-        s.khz.toFixed(2),
-        s.band,
-        s.mode_est ? s.mode + "?" : s.mode,
-        s.spotter,
-        s.location,
-        s.snr == null ? "—" : s.snr + " dB",
-        s.distance == null ? "—" : s.distance + " km",
-        s.age + "s",
-        (s.sources || [s.source]).map((x) => SOURCE_LABEL[x] || x).join(" + "),
-      ]),
-    ),
-  );
+  renderSpots($("spots"), rows, SOURCE_LABEL);
   $("empty").hidden = d.spots.length > 0;
   $("empty").textContent =
     !d.stats && d.profile !== "All spots"
@@ -979,142 +841,8 @@ async function poll() {
   }
 })();
 function clock() {
+  if (!document.hidden && tab === "dashboard") tickAges($("spots"));
   $("clock").textContent = new Date().toISOString().slice(11, 19) + " UTC";
 }
 clock();
 setInterval(clock, 1000);
-
-// ---- in-app updates ----------------------------------------------------------
-// "Update available" in the header; one click on "Update now" runs it.
-// The updater container rebuilds DX Hunter and rolls back if it fails.
-let upd = { unavailable: true },
-  updTimer = 0;
-function paintUpdate() {
-  const b = $("update"),
-    busy = upd.state === "updating",
-    failed = upd.state === "failed" || upd.state === "rolled_back";
-  b.hidden = !!upd.unavailable || (!busy && !failed && !(upd.behind > 0));
-  b.classList.toggle("busy", busy);
-  b.textContent = busy
-    ? "Updating" + (upd.step ? ": " + upd.step : "…")
-    : failed
-      ? "Update failed"
-      : "Update available";
-  b.title = failed ? upd.error || "" : "";
-  $("version").textContent = upd.current
-    ? "DX Hunter version " + upd.current
-    : "DX Hunter";
-  $("updatenow").hidden = !!upd.unavailable || busy || !(upd.behind > 0);
-  $("updatenow").textContent = failed ? "Try again" : "Update now";
-  const list = $("changes").querySelector("ul");
-  list.replaceChildren(
-    ...(upd.changes || []).map((c) => el("li", c.subject + " · " + c.when)),
-  );
-  $("changes").hidden = !(upd.behind > 0 && upd.changes?.length);
-  $("updmsg").textContent = updateMessage(busy, failed);
-}
-function updateMessage(busy, failed) {
-  if (upd.unavailable)
-    return "In-app updates aren't running yet: on the server run git pull && docker compose up -d --build once.";
-  if (busy) return "Updating: " + (upd.step || "starting") + " · DX Hunter restarts by itself.";
-  if (failed)
-    return "The last update didn't work: " + (upd.error || "") + " DX Hunter is still on the previous version.";
-  if (upd.behind > 0) return upd.note || "An update is available.";
-  if (upd.state === "error") return "Couldn't check: " + (upd.error || "unknown error");
-  if (upd.checkedAt) return "Up to date · checked " + new Date(upd.checkedAt).toLocaleTimeString();
-  return "";
-}
-async function updateStatus() {
-  try {
-    upd = await api("update/status");
-  } catch {
-    if (upd.state === "updating") upd.step = "Restarting…";
-  }
-  paintUpdate();
-  return upd;
-}
-function watchUpdate() {
-  clearInterval(updTimer);
-  updTimer = setInterval(async () => {
-    const s = await updateStatus();
-    if (s.state === "done") setTimeout(() => location.reload(), 1500);
-    if (s.state && s.state !== "updating") clearInterval(updTimer);
-  }, 2000);
-}
-function updateDialog() {
-  const failed = upd.state === "failed" || upd.state === "rolled_back";
-  const wrap = el("div"),
-    card = el("div");
-  wrap.className = "modal";
-  card.append(
-    el("h2", failed ? "Update didn't work" : "Update available"),
-    el(
-      "p",
-      failed
-        ? (upd.error || "") + " DX Hunter is still running the previous version."
-        : (upd.note ? upd.note + " " : "") +
-            "DX Hunter restarts for about a minute; your settings and logbook data are kept.",
-    ),
-  );
-  if (upd.changes?.length) {
-    const more = el("details"),
-      list = el("ul");
-    more.append(el("summary", "What's new"), list);
-    upd.changes.forEach((c) => list.append(el("li", c.subject + " · " + c.when)));
-    card.append(more);
-  }
-  const actions = el("div"),
-    later = el("button", "Not now"),
-    go = el("button", failed ? "Try again" : "Update now");
-  actions.className = "actions";
-  go.className = "primary";
-  actions.append(later, go);
-  card.append(actions);
-  wrap.append(card);
-  document.body.append(wrap);
-  const close = () => wrap.remove();
-  later.onclick = close;
-  // Braces matter: an on* handler that returns false cancels the click, which
-  // stopped "What's new" from opening.
-  wrap.onclick = (e) => {
-    if (e.target === wrap) close();
-  };
-  wrap.onkeydown = (e) => {
-    if (e.key === "Escape") close();
-  };
-  go.onclick = () => {
-    close();
-    startUpdate();
-  };
-  go.focus();
-}
-async function startUpdate() {
-  try {
-    upd = await api("update/start", "POST");
-  } catch (e) {
-    upd = { ...upd, state: "failed", error: e.message };
-  }
-  paintUpdate();
-  watchUpdate();
-}
-function updates() {
-  $("updatenow").addEventListener("click", startUpdate);
-  $("checkupd").addEventListener("click", async () => {
-    const b = $("checkupd");
-    b.disabled = true;
-    b.textContent = "Checking…";
-    try {
-      upd = await api("update/check", "POST");
-    } catch (e) {
-      upd = { ...upd, state: "error", error: e.message };
-    }
-    paintUpdate();
-    b.disabled = false;
-    b.textContent = "Check for updates";
-  });
-  $("update").addEventListener("click", () => {
-    if (upd.state !== "updating") updateDialog();
-  });
-  updateStatus().then((s) => s.state === "updating" && watchUpdate());
-  setInterval(updateStatus, 10 * 60 * 1000);
-}

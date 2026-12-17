@@ -1,6 +1,7 @@
 """Generic-install pieces that need no web framework."""
 
 import io
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -33,7 +34,9 @@ class Secrets(unittest.TestCase):
         k1, c1 = bootstrap.tls_files(self.data)
         k2, c2 = bootstrap.tls_files(self.data)
         self.assertEqual(c1.read_bytes(), c2.read_bytes())
-        self.assertEqual(oct(k1.stat().st_mode & 0o777), "0o600")
+        self.assertEqual(k1.read_bytes(), k2.read_bytes())
+        if os.name == "posix":  # Windows permissions are ACLs, not Unix mode bits.
+            self.assertEqual(oct(k1.stat().st_mode & 0o777), "0o600")
         self.assertEqual(len(bootstrap.fingerprint(c1).split(":")), 32)
 
     def test_legacy_secret_directory_wins(self):
@@ -158,16 +161,19 @@ class WsjtxMulticast(unittest.IsolatedAsyncioTestCase):
         cfg = Station(call="N0CALL", wsjt_group="239.255.0.1").model_dump()
         rx = Receiver(lambda: cfg, got.append, {}, lambda *a: None)
         try:
-            first = udp_socket(22371, "239.255.0.1")
-            second = udp_socket(22371, "239.255.0.1")  # e.g. GridTracker
+            first = udp_socket(0, "239.255.0.1", "127.0.0.1")
+            port = first.getsockname()[1]
+            second = udp_socket(port, "239.255.0.1", "127.0.0.1")  # e.g. GridTracker
         except OSError as exc:
             self.skipTest("multicast unavailable here: " + str(exc))
         loop = asyncio.get_running_loop()
         transport, _ = await loop.create_datagram_endpoint(lambda: rx, sock=first)
         tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        tx.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton("127.0.0.1"))
+        tx.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 0)
         tx.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
         try:
-            tx.sendto(b"not wsjt-x", ("239.255.0.1", 22371))
+            tx.sendto(b"not wsjt-x", ("239.255.0.1", port))
             for _ in range(50):
                 if rx.senders:
                     break

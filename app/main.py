@@ -23,7 +23,8 @@ from .config import (
     StationUpdate,
     WavelogTest,
 )
-from .core import BANDS, PROFILES, SOURCES, center, distance, source_summary
+from .core import BANDS, PROFILES, SOURCES, center, distance
+from .integration import integration_routes
 from .feeds import CLUSTERS
 from .service import ASSETS, Service, log as log_event
 
@@ -230,7 +231,7 @@ def apply_station(s, cfg, key, lotw_password=""):
     if changed:
         s.sync_state = "Awaiting sync"
         s.trigger.set()
-    s.cache = None
+    s.views.invalidate()
 
 
 @app.put("/api/station")
@@ -246,7 +247,7 @@ async def dxped_source(body: DxpedSource, s=Depends(admin)):
     if not url:
         s.db.put(dxped_url="", dxped_credential="", dxped_list=None, dxped_error="")
         s.refs.pop("DXpedition list", None)
-        s.cache = None
+        s.views.invalidate()
         return {"saved": True, "state": "Off"}
     try:
         dxpeditions.check_url(url)
@@ -269,7 +270,7 @@ async def filters(body: Filters, s=Depends(admin)):
     value = body.model_dump()
     s.db.put(filters=value)
     s.filters = value
-    s.cache = None
+    s.views.invalidate()
     return {"saved": True}
 
 
@@ -291,28 +292,20 @@ async def sync(s=Depends(admin)):
     return {"queued": True}
 
 
+app.include_router(integration_routes(admin))
+
+
 @app.get("/api/dashboard")
 async def dashboard(s=Depends(admin)):
-    visible, counts, audit = s.view()
+    view = await s.views.get(s, details=True)
+    rows, summary = view.detailed
     snap = s.snapshot
-    stats = None
-    if snap:
-        active = {
-            int(k): a for k, a in snap["awards"].items() if int(k) in s.catalog.names
-        }
-        confirmed = sum(a["confirmed"] for a in active.values())
-        stats = dict(
-            worked=len(active),
-            confirmed=confirmed,
-            unconfirmed=len(active) - confirmed,
-            atno=len(s.catalog.names) - len(active),
-        )
     return dict(
-        spots=visible[:250],
-        visible=len(visible),
-        stats=stats,
-        counts=counts,
-        by_source=source_summary(audit, s.filters),
+        spots=rows,
+        visible=len(view.visible),
+        stats=view.stats,
+        counts=view.counts,
+        by_source=summary,
         spotter_lookups=s.locator.summary(),
         retained=len(s.spots),
         dropped=s.drops,
@@ -398,7 +391,7 @@ async def update_start(s=Depends(admin)):
 
 @app.get("/api/inspect")
 async def inspect(q: str = "", offset: int = 0, s=Depends(admin)):
-    rows = s.view()[2]
+    rows = (await s.views.get(s)).audit
     query = q.strip().upper()
     rows = [
         r for r in rows if not query or query in (r["call"], r["spotter"], str(r["id"]))
@@ -539,5 +532,5 @@ async def setup_save(
         s.db.put(filters=value, setup_complete=True)
         if body.account:
             s.set_login(body.account.username, body.account.password)
-        s.cache = None
+        s.views.invalidate()
     return {"saved": True}
