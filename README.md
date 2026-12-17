@@ -273,3 +273,12 @@ docker compose config --quiet
 ```
 
 The tests use synthetic logbooks, binary WSJT-X datagrams, a local fake cluster and temporary SQLite databases. They need no credentials or external services.
+
+## External station displays
+
+Use the station login over HTTPS for both read-only endpoints. They apply the current hunt and receiver filters and return the same priority order as the dashboard. Each response includes the total visible count, profile, sync state, award totals and the requested spots. Scores and source summaries are computed only for dashboard requests.
+
+- `GET /api/v1/opportunities?limit=12` reads the latest snapshot. The default limit is 12 and the allowed range is 1 to 250.
+- `GET /api/v1/opportunities/stream?limit=12` sends the same JSON in server-sent events every three seconds. Each event replaces the previous display. Reconnect after a disconnect.
+
+From the repository root with the test requirements installed, run `python -m benchmarks.display` to simulate five displays and a 12,000-report history on loopback. Supply a QTHClock executable as the final argument to check the Go client too. The benchmark uses a temporary station with live feeds disabled. Run `python -m benchmarks.spots` to time filtering and scoring separately.

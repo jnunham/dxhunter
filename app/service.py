@@ -11,9 +11,10 @@ from urllib.error import HTTPError
 
 from cryptography.fernet import Fernet
 
-from . import bootstrap, dxpeditions, feeds, logbook, modes, odds, reference, spotters, wavelog
+from . import bootstrap, dxpeditions, feeds, logbook, modes, reference, spotters, wavelog
 from .config import Filters, Station
-from .core import SOURCES, Catalog, evaluate
+from .core import SOURCES, Catalog
+from .snapshots import Snapshots
 from .feeds import Receiver, listen_cluster
 from .store import Store
 
@@ -23,25 +24,6 @@ ASSETS = Path(__file__).parent
 def log(event, **fields):
     print(json.dumps(dict(timestamp=time.time(), event=event, **fields)), flush=True)
 
-
-# Reasons a spot is hidden that its spotter's location can't change: no
-# point looking those spotters up.
-UNRELATED = {
-    "Spot expired",
-    "Source disabled",
-    "Band disabled",
-    "Mode disabled",
-    "SNR below threshold or missing",
-    "LoTW activity unverified",
-    "Spotter blocked",
-    "Entity worked on some band or mode",
-    "Entity confirmed on some band or mode",
-    "Spot is not digital",
-    "Digital DXCC confirmed",
-    "DXCC confirmed on this band",
-    "Awaiting complete logbook",
-    "DXCC unresolved",
-}
 
 class Service:
     def __init__(self, data, legacy_secrets=None):
@@ -92,7 +74,7 @@ class Service:
             self.refs["DXpedition list"] = self.dxped_summary()
         self.drops = Counter()
         self.raw = deque(maxlen=100)
-        self.cache = None
+        self.views = Snapshots()
         self.trigger = asyncio.Event()
         self.busy = False
         self.jobs = []
@@ -182,47 +164,12 @@ class Service:
             dict(source=source, reason=reason, sample=sample, time=time.time())
         )
 
-    def view(self):
-        now = time.time()
-        if self.cache and now - self.cache[0] < 3:
-            return self.cache[1]
-        cfg = {
-            **self.cfg,
-            "nodes": self.nodes if now - self.db.get("nodes_time", 0) < 86400 else {},
-            "spotters": self.locator.grids(),
-        }
-        cfg["dxpeditions"] = dxpeditions.active(self.db.get("dxped_list"))
-        awards = self.snapshot["awards"] if self.snapshot else None
-        result = evaluate(
-            reversed(self.spots),
-            cfg,
-            self.filters,
-            awards,
-            self.catalog,
-            self.lotw,
-            now,
-        )
-        # Spotters of cluster spots that otherwise qualify but can't be placed
-        # yet: find out where they are (the next refresh uses it).
-        for row in result[2]:
-            if (
-                row["source"] == "Cluster"
-                and row["location"] == "Unknown"
-                and not any(r in UNRELATED for r in row["reasons"])
-            ):
-                self.locator.want(row["spotter"])
-        index = odds.build_index(reversed(self.spots), cfg, self.catalog, now)
-        for row in result[0][:250]:
-            row["chance"] = odds.chance(row, index, self.catalog, now)
-        self.cache = now, result
-        return result
-
     def set_base(self, base):
         """New logbook summary (None = forget it), merged with live QSOs."""
         self.base = base
         self.db.put(snapshot=base)
         self.snapshot = logbook.merge(base, self.live)
-        self.cache = None
+        self.views.invalidate()
 
     def logged(self, text):
         """A QSO you just logged in WSJT-X: count its entity as worked now,
@@ -244,7 +191,7 @@ class Service:
             log("qso_logged", call=q["call"], band=q["band"], mode=q["mode"])
         self.db.put(live_qsos=self.live)
         self.snapshot = logbook.merge(self.base, self.live)
-        self.cache = None
+        self.views.invalidate()
 
     def sync_needs(self):
         """Why the logbook can't sync right now, or None if it can."""
@@ -352,7 +299,7 @@ class Service:
                     self.lotw = set(value)
                 else:
                     self.nodes = value
-                self.cache = None
+                self.views.invalidate()
                 self.refs[name] = "Current"
                 log("reference_updated", name=name, records=len(value))
             except Exception as exc:
@@ -384,7 +331,7 @@ class Service:
                     self.db.put(dxped_error=reason)
                     self.refs["DXpedition list"] = "Couldn't read · " + reason
                     log("dxped_failed", error=reason)
-                self.cache = None
+                self.views.invalidate()
             self.dxped_trigger.clear()
             try:
                 await asyncio.wait_for(self.dxped_trigger.wait(), 3 * 3600)

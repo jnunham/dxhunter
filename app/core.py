@@ -199,86 +199,97 @@ def receiver_grid(spot, config):
     return spot.get("grid") or rx.get("grid", "")
 
 
-def evaluate(spots, config, filters, awards, catalog, lotw, now):
+def classify(spot, config, filters, awards, catalog, lotw, home):
+    """Enrich and filter one report. Age and duplicate status change on each read."""
+    s = spot.copy()
+    rx = config["receivers"].get(s["spotter"], {})
+    if not rx and s["source"] in ("RBN", "Cluster"):
+        # A cluster relays RBN skimmer spots too: place those skimmers.
+        rx = config.get("nodes", {}).get(s["spotter"], {})
+    if not rx and s["source"] == "Cluster" and config.get("spotters", {}).get(s["spotter"]):
+        # A person spotting on the cluster, located from their callsign.
+        rx = {"grid": config["spotters"][s["spotter"]]}
+    grid = s.get("grid") or rx.get("grid", "")
+    point = center(grid)
+    # A mobile receiver's old region must not follow it to a different grid.
+    if s.get("grid") and rx.get("grid", "").upper() != grid.upper():
+        rx = {}
+    rx = {**region(point), **{k: v for k, v in rx.items() if v}}
+    km = distance(home, point) if home and point else None
+    entity = config["overrides"].get(s["call"]) or catalog.resolve(s["call"])
+    band = band_of(s["khz"])
+    reasons = []
+    # Receiver geography and the spotter allowlist are about skimmers.
+    # Most DX cluster spots come from people whose location isn't known;
+    # by default they aren't held to those filters (or none would show).
+    person = s["source"] == "Cluster" and not point
+    # "Where it was heard" filters judge other receivers. Your own
+    # WSJT-X decodes were heard by you, at home: always near you.
+    geo = s["source"] != "WSJT-X" and not (person and filters.get("cluster_any", True))
+    if s["source"] not in filters["sources"]:
+        reasons.append("Source disabled")
+    if band not in filters["bands"]:
+        reasons.append("Band disabled")
+    # A station from the DX bulletin's list (see dxpeditions.py).
+    dxped = dxpeditions.lookup(config.get("dxpeditions"), s["call"])
+    # DXpeditions often work off the usual frequencies, where the mode
+    # can only be guessed: don't hide them on a guess.
+    guessed = s.get("mode_est") or s["mode"] == "Unknown"
+    if s["mode"] not in filters["modes"] and not (dxped and guessed):
+        reasons.append("Mode disabled")
+    if filters["snr"] is not None and (
+        s["snr"] is None or s["snr"] < filters["snr"]
+    ):
+        reasons.append("SNR below threshold or missing")
+    if filters["lotw"] and s["call"] not in lotw:
+        reasons.append("LoTW activity unverified")
+    if s["spotter"] in filters["block"]:
+        reasons.append("Spotter blocked")
+    if geo and filters["allow"] and s["spotter"] not in filters["allow"]:
+        reasons.append("Outside spotter allowlist")
+    for key, field in [
+        ("regions", "region"),
+        ("countries", "country"),
+        ("continents", "continent"),
+        ("zones", "zone"),
+    ]:
+        if geo and filters[key] and (not point or rx.get(field) not in filters[key]):
+            reasons.append("Receiver " + field + " outside selection or unknown")
+    if geo and filters["radius"] is not None and (km is None or km > filters["radius"]):
+        reasons.append("Outside receiver radius or distance unknown")
+    award = award_reason(filters["profile"], entity, band, s["mode"], awards)
+    if award:
+        reasons.append(award)
+    s.update(
+        entity=catalog.names.get(entity, "Unresolved"),
+        dxcc=entity,
+        band=band,
+        location=" · ".join(filter(None, [grid, rx.get("region")])) or "Unknown",
+        distance=km,
+        reasons=tuple(reasons),
+        dxped=dxped,
+    )
+    return s, bool(point)
+
+
+def evaluate(spots, config, filters, awards, catalog, lotw, now, prepared=None):
     counts, winners, audit = Counter(), {}, []
     home = center(config["grid"])
     for spot in spots:
-        s = spot.copy()
-        rx = config["receivers"].get(s["spotter"], {})
-        if not rx and s["source"] in ("RBN", "Cluster"):
-            # A cluster relays RBN skimmer spots too: place those skimmers.
-            rx = config.get("nodes", {}).get(s["spotter"], {})
-        if not rx and s["source"] == "Cluster" and config.get("spotters", {}).get(s["spotter"]):
-            # A person spotting on the cluster, located from their callsign.
-            rx = {"grid": config["spotters"][s["spotter"]]}
-        grid = s.get("grid") or rx.get("grid", "")
-        point = center(grid)
-        # A mobile receiver's old region must not follow it to a different grid.
-        if s.get("grid") and rx.get("grid", "").upper() != grid.upper():
-            rx = {}
-        rx = {**region(point), **{k: v for k, v in rx.items() if v}}
-        km = distance(home, point) if home and point else None
-        entity = config["overrides"].get(s["call"]) or catalog.resolve(s["call"])
-        band = next(
-            (b for b, (lo, hi) in BANDS.items() if lo <= s["khz"] <= hi), "Unknown"
-        )
-        reasons = []
-        if not point:
+        item = prepared.get(spot["id"]) if prepared is not None else None
+        if item is None:
+            item = classify(spot, config, filters, awards, catalog, lotw, home)
+            if prepared is not None:
+                prepared[spot["id"]] = item
+        template, located = item
+        if not located:
             counts["Unknown receiver location"] += 1
-        # Receiver geography and the spotter allowlist are about skimmers.
-        # Most DX cluster spots come from people whose location isn't known;
-        # by default they aren't held to those filters (or none would show).
-        person = s["source"] == "Cluster" and not point
-        # "Where it was heard" filters judge other receivers. Your own
-        # WSJT-X decodes were heard by you, at home: always near you.
-        geo = s["source"] != "WSJT-X" and not (person and filters.get("cluster_any", True))
-        age = max(0, int(now - s["time"]))
-        if age > filters["age"]:
-            reasons.append("Spot expired")
-        if s["source"] not in filters["sources"]:
-            reasons.append("Source disabled")
-        if band not in filters["bands"]:
-            reasons.append("Band disabled")
-        # A station from the DX bulletin's list (see dxpeditions.py).
-        dxped = dxpeditions.lookup(config.get("dxpeditions"), s["call"])
-        # DXpeditions often work off the usual frequencies, where the mode
-        # can only be guessed: don't hide them on a guess.
-        guessed = s.get("mode_est") or s["mode"] == "Unknown"
-        if s["mode"] not in filters["modes"] and not (dxped and guessed):
-            reasons.append("Mode disabled")
-        if filters["snr"] is not None and (
-            s["snr"] is None or s["snr"] < filters["snr"]
-        ):
-            reasons.append("SNR below threshold or missing")
-        if filters["lotw"] and s["call"] not in lotw:
-            reasons.append("LoTW activity unverified")
-        if s["spotter"] in filters["block"]:
-            reasons.append("Spotter blocked")
-        if geo and filters["allow"] and s["spotter"] not in filters["allow"]:
-            reasons.append("Outside spotter allowlist")
-        for key, field in [
-            ("regions", "region"),
-            ("countries", "country"),
-            ("continents", "continent"),
-            ("zones", "zone"),
-        ]:
-            if geo and filters[key] and (not point or rx.get(field) not in filters[key]):
-                reasons.append("Receiver " + field + " outside selection or unknown")
-        if geo and filters["radius"] is not None and (km is None or km > filters["radius"]):
-            reasons.append("Outside receiver radius or distance unknown")
-        award = award_reason(filters["profile"], entity, band, s["mode"], awards)
-        if award:
-            reasons.append(award)
-        s.update(
-            entity=catalog.names.get(entity, "Unresolved"),
-            dxcc=entity,
-            band=band,
-            location=" · ".join(filter(None, [grid, rx.get("region")])) or "Unknown",
-            distance=km,
-            age=age,
-            reasons=reasons,
-            dxped=dxped,
-        )
+        s = template.copy()
+        band = s["band"]
+        s["age"] = max(0, int(now - s["time"]))
+        reasons = s["reasons"] = list(s["reasons"])
+        if s["age"] > filters["age"]:
+            reasons.insert(0, "Spot expired")
         audit.append(s)
         if reasons:
             continue

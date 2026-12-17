@@ -202,7 +202,7 @@ class Feeds(unittest.TestCase):
 
     def test_binary_status_decode_and_sender_isolation(self):
         seen, errors = [], []
-        cfg = Station(wsjt_ip="127.0.0.1").model_dump()
+        cfg = Station(call="N0CALL", wsjt_ip="127.0.0.1").model_dump()
         adapter = Receiver(lambda: cfg, seen.append, {}, lambda *a: errors.append(a))
         addr = ("127.0.0.1", 4532)
         status = (
@@ -272,6 +272,75 @@ class Api(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn(request["key"], self.store.db.get("credential"))
         self.assertNotIn(request["key"], (await self.client.get("/api/settings")).text)
+
+    async def test_display_api(self):
+        from app.integration import events
+
+        url = "/api/v1/opportunities"
+        for path in (url, url + "/stream"):
+            self.assertEqual((await self.client.get(path, auth=None)).status_code, 401)
+        for limit in (0, 251):
+            self.assertEqual((await self.client.get(f"{url}?limit={limit}")).status_code, 422)
+        self.store.filters = Filters(profile="All spots").model_dump()
+        for call in ("JA1XYZ", "JA2XYZ"):
+            self.store.add(dict(spot(), call=call, time=time.time()))
+        with patch("app.odds.build_index", side_effect=AssertionError):
+            data = (await self.client.get(url + "?limit=1")).json()
+            self.assertEqual(data["visible"], 2)
+            self.assertEqual(len(data["spots"]), 1)
+            self.assertNotIn("chance", data["spots"][0])
+            stream = events(self.store, 1)
+            self.assertEqual(json.loads((await anext(stream))[6:]), data)
+            await stream.aclose()
+        full = (await self.client.get("/api/dashboard")).json()
+        self.assertIn("chance", full["spots"][0])
+        self.assertEqual(data["spots"][0]["call"], full["spots"][0]["call"])
+
+    async def test_inflight_invalidation(self):
+        import threading
+        from app import snapshots
+
+        entered, resume = threading.Event(), threading.Event()
+        build = snapshots.build
+
+        def delayed(*args):
+            entered.set()
+            if not resume.wait(5):
+                raise TimeoutError()
+            return build(*args)
+
+        with patch("app.snapshots.build", side_effect=delayed) as worker:
+            readers = [asyncio.create_task(self.store.views.get(self.store)) for _ in range(5)]
+            self.assertTrue(await asyncio.to_thread(entered.wait, 3))
+            self.store.filters = Filters(profile="All spots").model_dump()
+            self.store.views.invalidate()
+            resume.set()
+            views = await asyncio.gather(*readers)
+            self.assertEqual(worker.call_count, 2)
+            self.assertTrue(all(v is views[0] for v in views))
+            self.assertEqual(views[0].filters["profile"], "All spots")
+
+    async def test_incremental_expiry_and_invalidation(self):
+        from app import core
+
+        s = self.store
+        s.filters = Filters(profile="All spots").model_dump()
+        s.add(dict(spot(), time=time.time()))
+        with patch("app.core.classify", wraps=core.classify) as classify:
+            first = await s.views.get(s)
+            s.views.current = None
+            s.add(dict(spot(), time=time.time()))
+            second = await s.views.get(s)
+            self.assertEqual(classify.call_count, 2)
+            self.assertEqual(first.visible[0]["reasons"], [])
+            self.assertEqual(len(second.visible), 1)
+            s.views.current = None
+            with patch("app.snapshots.time.time", return_value=time.time() + s.filters["age"] + 10):
+                self.assertFalse((await s.views.get(s)).visible)
+            self.assertEqual(classify.call_count, 2)
+            s.views.invalidate()
+            self.assertEqual(len((await s.views.get(s)).visible), 1)
+            self.assertEqual(classify.call_count, 4)
 
     async def test_presets_inspection_and_persistence(self):
         f = Filters(profile="All spots").model_dump()
