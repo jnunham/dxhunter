@@ -1,8 +1,9 @@
 import csv
 import json
 import unittest
+from unittest.mock import patch
 
-from app.core import Catalog
+from app.core import Catalog, distance
 from app.odds import build_index, chance
 from app.service import ASSETS
 
@@ -35,6 +36,21 @@ def row(call="EA8XYZ", band="20m"):
 class Chance(unittest.TestCase):
     def score(self, spots, r=None):
         return chance(r or row(), build_index(spots, CFG, CATALOG, NOW), CATALOG, NOW)
+
+    def test_reverse_path_reuse_and_expiry(self):
+        reports = [s("N0CALL", "EA8SKM", ago=90), s("N0CALL", "EA8SKM", ago=10),
+                   s("N0CALL", "SECOND", grid="IL18", ago=30)]
+        idx = build_index(reports, CFG, CATALOG, NOW)
+        with patch("app.odds.distance", wraps=distance) as measure:
+            first = chance(row(), idx, CATALOG, NOW)
+            self.assertEqual(first["score"], 23)  # two distinct receivers
+            self.assertIn("EA8SKM", first["reasons"][0])
+            self.assertEqual(chance(row("EA8ABC"), idx, CATALOG, NOW), first)
+            self.assertEqual(measure.call_count, len(reports))
+            self.assertIsNone(chance(row(band="40m"), idx, CATALOG, NOW)["score"])
+            self.assertIsNone(chance(row("JA1ABC"), idx, CATALOG, NOW)["score"])
+            self.assertEqual(measure.call_count, 2 * len(reports))
+        self.assertIsNone(self.score([])["score"])
 
     def test_entity_locations(self):
         lat, lon = CATALOG.where[CATALOG.resolve("EA8XYZ")]
