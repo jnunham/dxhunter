@@ -47,6 +47,7 @@ def build_index(spots, config, catalog, now):
     me = (config.get("call") or "").upper()
     idx = dict(
         home=home,
+        reverse={},  # (entity, band) -> evidence for this snapshot only
         mine=defaultdict(list),  # (call, band) -> [(snr, mode, t)] my own decodes
         near=defaultdict(list),  # (call, band) -> [(snr, mode, t, spotter, km)]
         heard_me=defaultdict(list),  # band -> [(point, spotter, t)]
@@ -80,6 +81,23 @@ def build_index(spots, config, catalog, now):
     return idx
 
 
+def _reverse_path(idx, code, band, where):
+    """Share receiver counts and latest report across calls in the same entity."""
+    cache = idx["reverse"]
+    key = (code, band)
+    if key not in cache:
+        receivers = set()
+        latest = None
+        for report in idx["heard_me"].get(band, ()):
+            point, spotter, timestamp = report
+            if distance(where, point) <= FAR_SIDE_KM:
+                receivers.add(spotter)
+                if latest is None or timestamp > latest[2]:
+                    latest = report
+        cache[key] = len(receivers), latest
+    return cache[key]
+
+
 def chance(row, idx, catalog, now):
     """Score 0-100, a label and the reasons, for one visible spot."""
     if not idx["home"]:
@@ -104,10 +122,9 @@ def chance(row, idx, catalog, now):
 
     where = catalog.where.get(code) if code else None
     if where:
-        back = [h for h in idx["heard_me"].get(band, []) if distance(where, h[0]) <= FAR_SIDE_KM]
-        if back:
-            latest = max(back, key=lambda h: h[2])
-            score += 20 + 3 * min(len({h[1] for h in back}) - 1, 5)
+        count, latest = _reverse_path(idx, code, band, where)
+        if latest:
+            score += 20 + 3 * min(count - 1, 5)
             reasons.append(f"Your signal was heard near it by {latest[1]} {_ago(now - latest[2])}")
 
     if (mine or near) and any(r.startswith("Your signal") for r in reasons):

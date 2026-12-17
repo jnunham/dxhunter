@@ -53,6 +53,7 @@ GRID = re.compile(r"[A-R]{2}[0-9]{2}(?:[A-X]{2}(?:[0-9]{2})?)?", re.I)
 CALL = re.compile(r"(?=[A-Z0-9/]*[A-Z])(?=[A-Z0-9/]*\d)[A-Z0-9/]{3,18}")
 
 
+@lru_cache(maxsize=4096)
 def center(grid):
     if not GRID.fullmatch(grid or ""):
         return None
@@ -71,6 +72,7 @@ def center(grid):
     return lat + dy / 2, lon + dx / 2
 
 
+@lru_cache(maxsize=4096)
 def distance(a, b):
     lat, lon = map(math.radians, a)
     y, x = map(math.radians, b)
